@@ -1,2 +1,1 @@
 export const GRAPH_COLOR_COUNT = 8;
-export const NEUTRAL_GRAPH_COLOR = GRAPH_COLOR_COUNT;

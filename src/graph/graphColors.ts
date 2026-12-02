@@ -1,6 +1,6 @@
 import { layout, type Branch, type Commit } from '../shared/model';
 import { compare, graphPaths, type GraphPaths } from './graphPaths';
-import { GRAPH_COLOR_COUNT, NEUTRAL_GRAPH_COLOR } from './graphPalette';
+import { GRAPH_COLOR_COUNT } from './graphPalette';
 
 export type GraphColors = {
   nodes: Map<string, number>;
@@ -30,32 +30,50 @@ export function graphColors(
     baseHead,
   );
   const paths = graphPaths(ordered, branches, baseHead, defaultBranch);
-  const branchColors = new Map<string, number>();
-  // A null owner marks history shared by at least two named first-parent paths.
-  const owners = new Map<string, string | null>();
-  const addOwner = (sha: string, name: string | null) => {
-    const owner = owners.get(sha);
-    owners.set(sha, owner === undefined || owner === name ? name : null);
-  };
+  // Keep the color owner's precedence independent of the selected view.
+  const primary = branches.find(({ name }) => name === defaultBranch);
+  const secondary =
+    branches.find(({ name }) => name === 'main') ??
+    branches.find(({ name }) => name === 'master');
+  const colorHead = (primary ?? secondary)?.commit.sha;
+  const colorPaths =
+    colorHead === baseHead && secondary?.name === defaultBranch
+      ? paths
+      : graphPaths(ordered, branches, colorHead, secondary?.name);
+
   const repo = repository.toLowerCase();
-  for (const branch of branches) {
-    branchColors.set(branch.name, paletteColor(`${repo}:${branch.name}`));
-    addOwner(branch.commit.sha, branch.name);
+  const branchColors = new Map(
+    branches.map(({ name }) => [name, paletteColor(`${repo}:${name}`)]),
+  );
+  const priority = new Map(
+    [...colorPaths.heads.keys()].map((sha, index) => [sha, index]),
+  );
+  const refs = [...branches].sort(
+    (a, b) =>
+      Number(b === primary) - Number(a === primary) ||
+      Number(b === secondary) - Number(a === secondary) ||
+      (priority.get(a.commit.sha) ?? priority.size) -
+        (priority.get(b.commit.sha) ?? priority.size) ||
+      compare(a.name, b.name),
+  );
+  const firstParents = new Map(
+    ordered.map(({ sha, parents }) => [sha, parents[0]?.sha]),
+  );
+  const namedColors = new Map<string, number>();
+  for (const { name, commit } of refs) {
+    let sha: string | undefined = commit.sha;
+    while (sha && !namedColors.has(sha)) {
+      namedColors.set(sha, branchColors.get(name)!);
+      sha = firstParents.get(sha);
+    }
   }
 
   const starts = new Map<string, string>();
-  for (const { sha, parents } of ordered) {
-    starts.set(paths.nodes.get(sha)!, sha);
-    const owner = owners.get(sha);
-    if (owner !== undefined && parents[0]) addOwner(parents[0].sha, owner);
-  }
+  for (const { sha } of ordered) starts.set(colorPaths.nodes.get(sha)!, sha);
 
   const colorAt = (sha: string) => {
-    const owner = owners.get(sha);
-    if (owner === null) return NEUTRAL_GRAPH_COLOR;
-    if (owner !== undefined) return branchColors.get(owner)!;
-    const path = paths.nodes.get(sha) ?? sha;
-    return paletteColor(starts.get(path) ?? path);
+    const path = colorPaths.nodes.get(sha) ?? sha;
+    return namedColors.get(sha) ?? paletteColor(starts.get(path) ?? path);
   };
   const nodes = new Map(
     [...paths.nodes.keys()].map((sha) => [sha, colorAt(sha)]),

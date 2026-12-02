@@ -1,4 +1,3 @@
-import { NEUTRAL_GRAPH_COLOR } from './graphPalette';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graphColors } from './graphColors';
@@ -103,7 +102,7 @@ function assertWorkingOwnership(
     );
     assert.equal(
       colors.nodes.get(sha),
-      sha === 'a4' ? colors.branches.get('dev') : NEUTRAL_GRAPH_COLOR,
+      colors.branches.get('dev'),
       `${sha} uses its exclusive or shared color`,
     );
   }
@@ -352,7 +351,10 @@ test('an exclusive integration merge outranks an older lower-SHA work head witho
     const value = graph(ordered, [...references].reverse());
     for (const sha of ['a3', 'a2', 'a1']) {
       assert.equal(value.colors.paths.nodes.get(sha), 'z-line-tip');
-      assert.equal(value.colors.nodes.get(sha), NEUTRAL_GRAPH_COLOR);
+      assert.equal(
+        value.colors.nodes.get(sha),
+        value.colors.branches.get('harbor'),
+      );
     }
     assert.equal(value.colors.paths.branches.get('old-marker'), 'z-line-tip');
     assert.deepEqual(
@@ -522,7 +524,10 @@ test('a repository default inside a newer feature retains ownership and focus ac
       const value = graph(values, [...references].reverse(), 'arbitraryriver');
       for (const sha of [ids.a3, ids.a2, ids.a1]) {
         assert.equal(value.colors.paths.nodes.get(sha), ids.a3);
-        assert.equal(value.colors.nodes.get(sha), NEUTRAL_GRAPH_COLOR);
+        assert.equal(
+          value.colors.nodes.get(sha),
+          value.colors.branches.get('arbitraryriver'),
+        );
       }
       assert.equal(value.colors.paths.branches.get('marker'), ids.a3);
       const expectedDefault = new Set([ids.a3, ids.a2, ids.a1, ids.root]);
@@ -630,7 +635,10 @@ test('first post-fork age wins for real SHAs in either ordering and after invert
           value.colors.paths.nodes.get(ids.fork),
           advanced ? nextHead : leftHead,
         );
-        assert.equal(value.colors.nodes.get(ids.fork), NEUTRAL_GRAPH_COLOR);
+        assert.equal(
+          value.colors.nodes.get(ids.fork),
+          value.colors.branches.get('left-work'),
+        );
       }
     }
   }

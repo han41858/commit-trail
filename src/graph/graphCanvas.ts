@@ -2,7 +2,7 @@ import { ROW, type Commit } from '../shared/model';
 import type { CommitInfo } from '../shared/github/CommitInfo';
 import type { GraphColors } from './graphColors';
 import type { GraphHoverFocus } from './graphHover';
-import { GRAPH_COLOR_COUNT, NEUTRAL_GRAPH_COLOR } from './graphPalette';
+import { GRAPH_COLOR_COUNT } from './graphPalette';
 import { emojify } from '../shared/emoji';
 import {
   visibleBranchLabels,
@@ -94,7 +94,7 @@ export function drawGraphCanvas(
   const colors = Array.from({ length: GRAPH_COLOR_COUNT }, (_, i) =>
     style.getPropertyValue(`--graph-${i}`).trim(),
   );
-  colors[NEUTRAL_GRAPH_COLOR] = style.getPropertyValue('--muted').trim();
+  const muted = style.getPropertyValue('--muted').trim();
   const left = container.scrollLeft;
   const fitMessage = (value: string) => {
     if (ctx.measureText(value).width <= messageWidth) return value;
@@ -290,7 +290,7 @@ export function drawGraphCanvas(
     const x = label.boxX!,
       y = label.boxY!;
     if (label.names.length > 1) {
-      ctx.strokeStyle = colors[NEUTRAL_GRAPH_COLOR];
+      ctx.strokeStyle = muted;
       ctx.globalAlpha =
         0.4 * Math.max(...label.names.map((name) => alpha('branches', name)));
       ctx.lineWidth = 1;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graphColors, type GraphColors } from './graphColors';
-import { GRAPH_COLOR_COUNT, NEUTRAL_GRAPH_COLOR } from './graphPalette';
+import { GRAPH_COLOR_COUNT } from './graphPalette';
 import type { Branch, Commit } from '../shared/model';
 
 const commit = (sha: string, ...parents: string[]): Commit => ({
@@ -196,7 +196,7 @@ test('aliases and intermediate refs do not split one first-parent flow', () => {
     assert.equal(colors.paths.branches.get(name), path);
     assert.notEqual(colors.branches.get(name), undefined);
   }
-  assert.equal(colors.nodes.get('dev-tip'), NEUTRAL_GRAPH_COLOR);
+  assert.equal(colors.nodes.get('dev-tip'), colors.branches.get('dev'));
   assert.notEqual(colors.paths.nodes.get('root'), path);
 });
 
@@ -221,8 +221,7 @@ test('more paths than colors reuse the palette without combining path identities
   assert.equal(paths.size, heads.length);
   assert.ok(
     tones.every(
-      (tone) =>
-        Number.isInteger(tone) && tone >= 0 && tone <= NEUTRAL_GRAPH_COLOR,
+      (tone) => Number.isInteger(tone) && tone >= 0 && tone < GRAPH_COLOR_COUNT,
     ),
   );
   assert.ok(new Set(tones).size < heads.length);

@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graphColors } from './graphColors';
-import { NEUTRAL_GRAPH_COLOR } from './graphPalette';
 import type { Branch, Commit } from '../shared/model';
 
 const c = (sha: string, ...parents: string[]): Commit => ({
@@ -37,7 +36,7 @@ test('side paths and their merge connectors keep one color until joining the bas
   }
   for (const sha of ['m', 'b'])
     assert.equal(colors.nodes.get(sha), colors.branches.get('main'));
-  assert.equal(colors.nodes.get('root'), NEUTRAL_GRAPH_COLOR);
+  assert.equal(colors.nodes.get('root'), colors.branches.get('main'));
   assert.notEqual(colors.paths.nodes.get('root'), path);
 });
 
@@ -128,18 +127,18 @@ test('branch badges and exclusive paths retain their colors across base changes 
     'dev',
     repository,
   );
-  assert.equal(after.nodes.get('root'), NEUTRAL_GRAPH_COLOR);
-  assert.equal(after.edges.get('root:ancestor'), NEUTRAL_GRAPH_COLOR);
+  assert.equal(after.nodes.get('root'), dev);
+  assert.equal(after.edges.get('root:ancestor'), dev);
   assert.equal(after.edges.get('older-dev:root'), dev);
 });
 
-test('same-head aliases keep individual badge colors over a neutral shared path', () => {
+test('same-head aliases keep individual badge colors over one shared path', () => {
   const commits = [c('d', 'root'), c('root')];
   const branches = [ref('main', 'd'), ref('dev', 'd')];
   const colors = graphColors(commits, branches, 'main');
   assert.notEqual(colors.branches.get('main'), colors.branches.get('dev'));
-  assert.equal(colors.nodes.get('d'), NEUTRAL_GRAPH_COLOR);
-  assert.equal(colors.edges.get('d:root'), NEUTRAL_GRAPH_COLOR);
+  assert.equal(colors.nodes.get('d'), colors.branches.get('main'));
+  assert.equal(colors.edges.get('d:root'), colors.branches.get('main'));
   const advanced = graphColors(
     [c('next', 'd'), ...commits],
     [ref('dev', 'd'), ref('main', 'next')],
@@ -147,5 +146,22 @@ test('same-head aliases keep individual badge colors over a neutral shared path'
   );
   assert.deepEqual(advanced.branches, colors.branches);
   assert.equal(advanced.nodes.get('next'), colors.branches.get('main'));
-  assert.equal(advanced.nodes.get('d'), NEUTRAL_GRAPH_COLOR);
+  assert.equal(advanced.nodes.get('d'), colors.branches.get('main'));
+});
+
+test('a branch created at the repository default head keeps the default trunk colored', () => {
+  const trunk = [c('d', 'older'), c('older', 'root'), c('root')];
+  const branches = [ref('dev', 'd'), ref('main', 'root')];
+  const before = graphColors(trunk, branches, 'main', undefined, 'dev');
+  const next = [c('work', 'd'), ...trunk];
+  const refs = [...branches, ref('feature', 'work')];
+  for (const base of ['main', 'dev', 'feature']) {
+    const after = graphColors(next, refs, base, undefined, 'dev');
+    assert.deepEqual(
+      trunk.map(({ sha }) => after.nodes.get(sha)),
+      trunk.map(({ sha }) => before.nodes.get(sha)),
+    );
+    assert.equal(after.edges.get('d:older'), before.branches.get('dev'));
+    assert.equal(after.edges.get('work:d'), after.branches.get('feature'));
+  }
 });
