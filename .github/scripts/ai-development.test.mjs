@@ -1383,11 +1383,65 @@ test('a published empty branch fast-forwards before developing again', async () 
   };
   const state = await run();
   assert.equal(state.status, 'merged');
-  assert.equal(state.baseRefreshes, 1);
-  assert.equal(state.unpublishedRestarts, undefined);
+  assert.equal(state.baseRefreshes, undefined);
+  assert.equal(state.unpublishedRestarts, 1);
   assert.equal(data.commits.length, 1);
   assert.equal(data.commits[0].parent, newerDev);
   assert.equal(data.events.filter((item) => item?.developer).length, 2);
+});
+
+test('an empty branch shares the limit already spent before branch creation', async () => {
+  const { data, github, options, run } = fixture();
+  const createBranch = github.createBranch;
+  const newerDev = 'f'.repeat(40);
+  github.createBranch = async (...args) => {
+    await createBranch(...args);
+    data.base = '1'.repeat(40);
+  };
+  const state = await run({
+    async develop(args) {
+      if (args.state.base === base) data.base = newerDev;
+      return options.develop(args);
+    },
+  });
+  assert.equal(state.status, 'needs_human');
+  assert.match(state.reason, /자동 복구 한도/);
+  assert.equal(state.unpublishedRestarts, 1);
+  assert.equal(data.remote, newerDev);
+  assert.equal(data.commits.length, 0);
+});
+
+test('empty branch recovery stops if a pull request is discovered before the ref update', async () => {
+  const { data, github, run } = fixture();
+  const createBranch = github.createBranch;
+  github.createBranch = async (...args) => {
+    await createBranch(...args);
+    data.base = 'f'.repeat(40);
+    data.pull = { number: 98 };
+  };
+  const state = await run();
+  assert.equal(state.status, 'needs_human');
+  assert.match(state.reason, /기존 게시 기록 또는 PR/);
+  assert.equal(state.unpublishedRestarts, undefined);
+  assert.equal(data.remote, base);
+  assert.equal(data.commits.length, 0);
+});
+
+test('legacy empty branch recovery is still charged to the restart limit', async () => {
+  const { data, run } = fixture();
+  await run({
+    async develop() {
+      throw new NeedsHuman('사람 확인이 필요합니다.');
+    },
+  });
+  Object.assign(data.record.state, { branchCreated: true, baseRefreshes: 1 });
+  data.remote = base;
+  data.base = 'f'.repeat(40);
+  const state = await run({ resume: true, runId: 101 });
+  assert.equal(state.status, 'needs_human');
+  assert.match(state.reason, /자동 복구 한도/);
+  assert.equal(data.remote, base);
+  assert.equal(data.commits.length, 0);
 });
 
 test('a dev change after committing or just before creating the PR preserves the commit', async () => {
