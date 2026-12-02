@@ -560,8 +560,8 @@ export async function runPipeline({
     delete state.previewApprovedHead;
   }
 
-  function requireRecoveryBudget(counter, limit) {
-    if ((state[counter] ?? 0) >= limit)
+  function requireRecoveryBudget(counter, limit, previous = 0) {
+    if ((state[counter] ?? 0) + previous >= limit)
       throw new NeedsHuman(
         `${config.base} 변경 자동 복구 한도(${limit}회)에 도달했습니다. 현재 Issue와 작업 브랜치를 직접 확인하세요.`,
       );
@@ -571,25 +571,42 @@ export async function runPipeline({
     await requireMergedDependencies(github, issueNumber, config.base);
     const { currentBase: current } = await guard({ staleBase: true });
     if (current === state.base) return;
-    const unpublished =
-      !state.branchCreated && state.head === state.base && !state.pull;
+    const unpublished = state.head === state.base && !state.pull;
+    const emptyBranch = unpublished && state.branchCreated;
     const counter = unpublished ? 'unpublishedRestarts' : 'baseRefreshes';
     const limit = unpublished
       ? config.maxUnpublishedRestarts
       : config.maxBaseRefreshes;
-    requireRecoveryBudget(counter, limit);
+    // Older runs counted empty-branch updates as published refreshes.
+    requireRecoveryBudget(
+      counter,
+      limit,
+      unpublished ? state.baseRefreshes : 0,
+    );
     if (!(await github.baseAdvanced(state.base, current)))
       throw new NeedsHuman(
         `${config.base} 이력이 바뀌었습니다. 기존 기준 커밋을 포함하는지 직접 확인하세요.`,
       );
-    const emptyBranch = state.head === state.base && !state.pull;
-    if (!emptyBranch) await ensurePull({ staleBase: true });
+    async function requireEmptyBranch() {
+      if (
+        state.reviews.length ||
+        state.pendingCommit ||
+        state.pendingPull ||
+        (await github.findPull(branch)).length
+      )
+        throw new NeedsHuman(
+          '작업 브랜치에 기존 게시 기록 또는 PR이 있습니다. 빈 브랜치인지 수동으로 확인하세요.',
+        );
+    }
+    if (emptyBranch) await requireEmptyBranch();
+    if (!unpublished) await ensurePull({ staleBase: true });
     const beforeWrite = async () => {
+      if (emptyBranch) await requireEmptyBranch();
       const { currentBase } = await guard({ staleBase: true });
       if (currentBase !== current) throw new BaseChanged();
     };
     state[counter] = (state[counter] ?? 0) + 1;
-    if (unpublished) {
+    if (unpublished && !emptyBranch) {
       state.base = current;
       state.head = current;
       delete state.title;
