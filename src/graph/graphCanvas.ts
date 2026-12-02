@@ -94,6 +94,7 @@ export function drawGraphCanvas(
   const colors = Array.from({ length: GRAPH_COLOR_COUNT }, (_, i) =>
     style.getPropertyValue(`--graph-${i}`).trim(),
   );
+  const muted = style.getPropertyValue('--muted').trim();
   const left = container.scrollLeft;
   const fitMessage = (value: string) => {
     if (ctx.measureText(value).width <= messageWidth) return value;
@@ -288,9 +289,8 @@ export function drawGraphCanvas(
   )) {
     const x = label.boxX!,
       y = label.boxY!;
-    const color = colors[(label.color ?? label.lane) % colors.length];
     if (label.names.length > 1) {
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = muted;
       ctx.globalAlpha =
         0.4 * Math.max(...label.names.map((name) => alpha('branches', name)));
       ctx.lineWidth = 1;
@@ -304,6 +304,8 @@ export function drawGraphCanvas(
       const { text: name, width: boxWidth } = badge(ref),
         rowY = y + index * (badgeHeight + badgeGap),
         opacity = alpha('branches', ref);
+      const color =
+        colors[tones.branches.get(ref) ?? label.lane % GRAPH_COLOR_COUNT];
       ctx.globalAlpha = 0.35 * opacity;
       ctx.fillStyle = surface;
       ctx.beginPath();
