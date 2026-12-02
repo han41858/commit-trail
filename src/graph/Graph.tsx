@@ -51,6 +51,7 @@ type Props = {
   columnOrder?: number;
   label?: string;
   theme: string;
+  repository: string;
   commits: Commit[];
   branches: Branch[];
   branch: string;
@@ -75,6 +76,7 @@ export function Graph({
   columnOrder = 0,
   label,
   theme,
+  repository,
   commits,
   branches,
   branch,
@@ -176,8 +178,9 @@ export function Graph({
     prior.current = data.lanes;
   }, [data]);
   const tones = useMemo(
-    () => graphColors(commits, branches, branch, head, defaultBranch),
-    [commits, branches, branch, head, defaultBranch],
+    () =>
+      graphColors(commits, branches, branch, head, defaultBranch, repository),
+    [commits, branches, branch, head, defaultBranch, repository],
   );
   const ordered = useMemo(
     () => (reverse ? [...data.ordered].reverse() : data.ordered),

@@ -124,6 +124,7 @@ export const MonitorPane = memo(function MonitorPane({
       {state.commits.length > 0 ? (
         <Graph
           theme={theme}
+          repository={entry.repository}
           containerResponsive
           columnOrder={order}
           commits={state.commits}

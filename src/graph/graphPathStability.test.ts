@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { graphColors, type GraphColors } from './graphColors';
-import { GRAPH_COLOR_COUNT } from './graphPalette';
+import { GRAPH_COLOR_COUNT, NEUTRAL_GRAPH_COLOR } from './graphPalette';
 import type { Branch, Commit } from '../shared/model';
 
 const commit = (sha: string, ...parents: string[]): Commit => ({
@@ -143,9 +143,9 @@ test('a new colliding neighbor produces the same result in every fresh instance'
   const expected = colorsFor(commits, branches);
   const actual = colorsFor([...commits].reverse(), [...branches].reverse());
 
-  // Changed neighborhoods may recolor a path; the same final neighborhood may not.
+  // Collisions leave both fixed colors intact and do not join their paths.
   assertSameColors(expected, actual);
-  assert.notEqual(
+  assert.equal(
     expected.branches.get(incoming.name),
     expected.branches.get(existing.name),
   );
@@ -194,8 +194,9 @@ test('aliases and intermediate refs do not split one first-parent flow', () => {
   assert.equal(colors.paths.nodes.get('dev-older'), path);
   for (const name of ['dev', 'dev-alias', 'aaa-middle-ref']) {
     assert.equal(colors.paths.branches.get(name), path);
-    assert.equal(colors.branches.get(name), colors.nodes.get('dev-tip'));
+    assert.notEqual(colors.branches.get(name), undefined);
   }
+  assert.equal(colors.nodes.get('dev-tip'), NEUTRAL_GRAPH_COLOR);
   assert.notEqual(colors.paths.nodes.get('root'), path);
 });
 
@@ -220,7 +221,8 @@ test('more paths than colors reuse the palette without combining path identities
   assert.equal(paths.size, heads.length);
   assert.ok(
     tones.every(
-      (tone) => Number.isInteger(tone) && tone >= 0 && tone < GRAPH_COLOR_COUNT,
+      (tone) =>
+        Number.isInteger(tone) && tone >= 0 && tone <= NEUTRAL_GRAPH_COLOR,
     ),
   );
   assert.ok(new Set(tones).size < heads.length);

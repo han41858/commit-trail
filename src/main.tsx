@@ -826,6 +826,7 @@ function App() {
               }
               key={`${state.repo}:${state.base}:${reverse}`}
               theme={resolvedTheme}
+              repository={state.repo}
               commits={state.commits}
               branches={state.branches}
               branch={state.base}

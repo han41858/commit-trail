@@ -673,7 +673,6 @@ test('label-only geometry cannot invent a branch identity', () => {
   const unclassified: BranchTrack = {
     name: 'guess',
     lane: 0,
-    color: 0,
     points: [{ x: 48, y: 0 }],
   };
   const colors = graphColors(commits, [], 'main', 'merge');
