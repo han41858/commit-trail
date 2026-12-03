@@ -25,6 +25,7 @@ Commit Trail의 개발 지침입니다. 명시적인 사용자 요청과 프로�
 ## AI 개발 자동화
 
 - AI 개발 자동화를 수정하거나 검토할 때는 [Commit Trail의 자동화 운영 지침](docs/technical-guide.md#ai-개발과-교차-리뷰)과 [변경 검토 체크리스트](docs/technical-guide.md#ai-자동화-변경-검토)를 사용합니다.
+- 자동 개발 Issue를 작성할 때는 [Issue 작성과 분할 기준](docs/technical-guide.md#자동-개발-issue-작성과-분할)을 사용합니다.
 - 실제 구현과 설정을 확인해 필요한 항목만 보완하고, 프로젝트의 정책과 보호 조건을 유지합니다. 운영 정책이 바뀌면 이 저장소의 관련 문서를 함께 갱신합니다.
 
 ## 검증과 보고

@@ -51,6 +51,7 @@ type Props = {
   columnOrder?: number;
   label?: string;
   theme: string;
+  repository: string;
   commits: Commit[];
   branches: Branch[];
   branch: string;
@@ -75,6 +76,7 @@ export function Graph({
   columnOrder = 0,
   label,
   theme,
+  repository,
   commits,
   branches,
   branch,
@@ -168,16 +170,21 @@ export function Graph({
   // Split columns use their measured width with the existing responsive rules.
   const narrow = containerResponsive ? view.width <= 800 : screenNarrow;
   const head = baseHead || branches.find((b) => b.name === branch)?.commit.sha;
+  const defaultHead =
+    branch === defaultBranch
+      ? head
+      : branches.find((b) => b.name === defaultBranch)?.commit.sha;
   const data = useMemo(
-    () => measuredLayout(commits, prior.current, head),
-    [commits, head],
+    () => measuredLayout(commits, prior.current, head, defaultHead),
+    [commits, head, defaultHead],
   );
   useEffect(() => {
     prior.current = data.lanes;
   }, [data]);
   const tones = useMemo(
-    () => graphColors(commits, branches, branch, head, defaultBranch),
-    [commits, branches, branch, head, defaultBranch],
+    () =>
+      graphColors(commits, branches, branch, head, defaultBranch, repository),
+    [commits, branches, branch, head, defaultBranch, repository],
   );
   const ordered = useMemo(
     () => (reverse ? [...data.ordered].reverse() : data.ordered),
@@ -255,7 +262,6 @@ export function Graph({
         ordered,
         positions,
         data.spine,
-        origin,
         reverse,
         view.top,
         view.top + view.height,
@@ -281,7 +287,6 @@ export function Graph({
       ordered,
       positions,
       data.spine,
-      origin,
       reverse,
       view.top,
       view.height,

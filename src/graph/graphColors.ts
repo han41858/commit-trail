@@ -9,196 +9,84 @@ export type GraphColors = {
   paths: GraphPaths;
 };
 
-function preferredColor(key: string) {
+function paletteColor(key: string) {
   let hash = 2166136261;
   for (let index = 0; index < key.length; index++)
     hash = Math.imul(hash ^ key.charCodeAt(index), 16777619);
-  return 1 + ((hash >>> 0) % (GRAPH_COLOR_COUNT - 1));
+  return (hash >>> 0) % GRAPH_COLOR_COUNT;
 }
 
-// Use a fresh canonical layout for adjacency, never the renderer's retained lanes.
-// The same snapshot therefore gives the same allocation in an older tab and a new browser.
 export function graphColors(
   commits: Commit[],
   branches: Branch[],
   base: string,
   baseHead = branches.find((ref) => ref.name === base)?.commit.sha,
   defaultBranch?: string,
+  repository = '',
 ): GraphColors {
-  const canonical = layout(
+  const { ordered } = layout(
     [...commits].sort((a, b) => compare(a.sha, b.sha)),
     new Map(),
     baseHead,
   );
-  const paths = graphPaths(
-    canonical.ordered,
-    branches,
-    baseHead,
-    defaultBranch,
-  );
-  const neighbors = pathNeighbors(canonical.ordered, canonical.lanes, paths);
-  const assignments = new Map<string, number>();
-  // Child-before-parent order leaves each path's oldest owned loaded commit.
-  // Use it for both priority and color so extending the tip does not reseed it.
-  const starts = new Map<string, string>();
-  for (const commit of canonical.ordered)
-    starts.set(paths.nodes.get(commit.sha)!, commit.sha);
-  const priority = [...paths.heads.keys()].sort(
-    (a, b) =>
-      Number(b === paths.reference) - Number(a === paths.reference) ||
-      compare(starts.get(a) ?? a, starts.get(b) ?? b) ||
-      compare(a, b),
-  );
-  for (const owner of priority) {
-    const preferred =
-      owner === paths.reference
-        ? 0
-        : preferredColor(starts.get(owner) ?? owner);
-    const candidates =
-      preferred === 0
-        ? [0]
-        : [
-            ...Array.from(
-              { length: GRAPH_COLOR_COUNT - 1 },
-              (_, offset) =>
-                1 + ((preferred - 1 + offset) % (GRAPH_COLOR_COUNT - 1)),
-            ),
-            0,
-          ];
-    const conflicts = new Map<number, number>();
-    for (const neighbor of neighbors.get(owner) ?? []) {
-      const color = assignments.get(neighbor);
-      if (color !== undefined)
-        conflicts.set(color, (conflicts.get(color) ?? 0) + 1);
-    }
-    // Never recolor an earlier path. With more than eight neighbors, reuse the
-    // least-conflicting candidate; a finite palette cannot guarantee uniqueness.
-    let color = candidates[0];
-    for (const candidate of candidates)
-      if ((conflicts.get(candidate) ?? 0) < (conflicts.get(color) ?? 0))
-        color = candidate;
-    assignments.set(owner, color);
-  }
-  const colors = (owners: ReadonlyMap<string, string>) =>
-    new Map([...owners].map(([key, owner]) => [key, assignments.get(owner)!]));
-  return {
-    nodes: colors(paths.nodes),
-    branches: colors(paths.branches),
-    edges: colors(paths.edges),
-    paths,
-  };
-}
+  const paths = graphPaths(ordered, branches, baseHead, defaultBranch);
+  // Keep the color owner's precedence independent of the selected view.
+  const primary = branches.find(({ name }) => name === defaultBranch);
+  const secondary =
+    branches.find(({ name }) => name === 'main') ??
+    branches.find(({ name }) => name === 'master');
+  const colorHead = (primary ?? secondary)?.commit.sha;
+  const colorPaths =
+    colorHead === baseHead && secondary?.name === defaultBranch
+      ? paths
+      : graphPaths(ordered, branches, colorHead, secondary?.name);
 
-// Include joins and neighboring concurrently occupied canonical lanes. Each
-// edge reserves its owning lane; real fork/merge endpoints connect both paths.
-function pathNeighbors(
-  ordered: Commit[],
-  lanes: ReadonlyMap<string, number>,
-  paths: GraphPaths,
-) {
-  const neighbors = new Map<string, Set<string>>();
-  const connect = (a: string, b: string) => {
-    if (a === b) return;
-    for (const [from, to] of [
-      [a, b],
-      [b, a],
-    ]) {
-      const list = neighbors.get(from) ?? new Set<string>();
-      list.add(to);
-      neighbors.set(from, list);
-    }
-  };
-  const ranks = new Map(ordered.map((commit, rank) => [commit.sha, rank]));
-  type Event = { lane: number; owner: string; delta: number };
-  const events = new Map<number, Event[]>();
-  const event = (rank: number, lane: number, owner: string, delta: number) => {
-    const list = events.get(rank) ?? [];
-    list.push({ lane, owner, delta });
-    events.set(rank, list);
-  };
-  const span = (first: number, last: number, lane: number, owner: string) => {
-    event(first, lane, owner, 1);
-    event(last + 1, lane, owner, -1);
-  };
-  for (const [rank, commit] of ordered.entries()) {
-    const owner = paths.nodes.get(commit.sha)!;
-    const lane = lanes.get(commit.sha)!;
-    span(rank, rank, lane, owner);
-    for (const parent of commit.parents) {
-      const parentOwner = paths.nodes.get(parent.sha)!;
-      const edgeOwner = paths.edges.get(`${commit.sha}:${parent.sha}`)!;
-      connect(owner, parentOwner);
-      const end = ranks.get(parent.sha) ?? rank;
-      const parentLane = lanes.get(parent.sha);
-      const edgeLane = edgeOwner === owner ? lane : (parentLane ?? lane);
-      span(rank, end, edgeLane, edgeOwner);
+  const repo = repository.toLowerCase();
+  const branchColors = new Map(
+    branches.map(({ name }) => [name, paletteColor(`${repo}:${name}`)]),
+  );
+  const priority = new Map(
+    [...colorPaths.heads.keys()].map((sha, index) => [sha, index]),
+  );
+  const refs = [...branches].sort(
+    (a, b) =>
+      Number(b === primary) - Number(a === primary) ||
+      Number(b === secondary) - Number(a === secondary) ||
+      (priority.get(a.commit.sha) ?? priority.size) -
+        (priority.get(b.commit.sha) ?? priority.size) ||
+      compare(a.name, b.name),
+  );
+  const firstParents = new Map(
+    ordered.map(({ sha, parents }) => [sha, parents[0]?.sha]),
+  );
+  const namedColors = new Map<string, number>();
+  for (const { name, commit } of refs) {
+    let sha: string | undefined = commit.sha;
+    while (sha && !namedColors.has(sha)) {
+      namedColors.set(sha, branchColors.get(name)!);
+      sha = firstParents.get(sha);
     }
   }
-  const active = new Map<number, Map<string, number>>();
-  const occupied: number[] = [];
-  const occupants = new Map<number, string[]>();
-  const position = (lane: number) => {
-    let low = 0;
-    let high = occupied.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (occupied[middle] < lane) low = middle + 1;
-      else high = middle;
-    }
-    return low;
+
+  const starts = new Map<string, string>();
+  for (const { sha } of ordered) starts.set(colorPaths.nodes.get(sha)!, sha);
+
+  const colorAt = (sha: string) => {
+    const path = colorPaths.nodes.get(sha) ?? sha;
+    return namedColors.get(sha) ?? paletteColor(starts.get(path) ?? path);
   };
-  for (const rank of [...events.keys()].sort((a, b) => a - b)) {
-    const changed = new Map<number, Set<string>>();
-    for (const { lane, owner, delta } of events.get(rank)!) {
-      const counts = active.get(lane) ?? new Map<string, number>();
-      const count = (counts.get(owner) ?? 0) + delta;
-      if (count) counts.set(owner, count);
-      else counts.delete(owner);
-      active.set(lane, counts);
-      const owners = changed.get(lane) ?? new Set<string>();
-      owners.add(owner);
-      changed.set(lane, owners);
-    }
-    for (const [lane, changedOwners] of changed) {
-      const owners = occupants.get(lane) ?? [];
-      const counts = active.get(lane)!;
-      for (const owner of changedOwners) {
-        let low = 0;
-        let high = owners.length;
-        while (low < high) {
-          const middle = (low + high) >>> 1;
-          if (compare(owners[middle], owner) < 0) low = middle + 1;
-          else high = middle;
-        }
-        if (counts.has(owner) && owners[low] !== owner)
-          owners.splice(low, 0, owner);
-        else if (!counts.has(owner) && owners[low] === owner)
-          owners.splice(low, 1);
-        if (low > 0 && low < owners.length)
-          connect(owners[low - 1], owners[low]);
-        if (low + 1 < owners.length) connect(owners[low], owners[low + 1]);
-      }
-      occupants.set(lane, owners);
-      const index = position(lane);
-      if (owners.length && occupied[index] !== lane)
-        occupied.splice(index, 0, lane);
-      else if (!owners.length && occupied[index] === lane)
-        occupied.splice(index, 1);
-    }
-    const pairs = new Set<number>();
-    for (const lane of changed.keys()) {
-      const index = position(lane);
-      if (index > 0 && index < occupied.length) pairs.add(index - 1);
-      if (index < occupied.length - 1) pairs.add(index);
-    }
-    for (const index of pairs) {
-      const left = occupants.get(occupied[index])!;
-      const right = occupants.get(occupied[index + 1])!;
-      // Usually each lane has one owner; coincident endpoints use stable local
-      // neighbors rather than demanding infinitely many distinct colors.
-      connect(left[0], right[0]);
-      connect(left.at(-1)!, right.at(-1)!);
+  const nodes = new Map(
+    [...paths.nodes.keys()].map((sha) => [sha, colorAt(sha)]),
+  );
+  const edges = new Map<string, number>();
+  for (const { sha, parents } of ordered) {
+    const color = nodes.get(sha)!;
+    for (const [index, parent] of parents.entries()) {
+      edges.set(
+        `${sha}:${parent.sha}`,
+        index === 0 ? color : colorAt(parent.sha),
+      );
     }
   }
-  return neighbors;
+  return { nodes, edges, branches: branchColors, paths };
 }

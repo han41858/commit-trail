@@ -143,9 +143,9 @@ test('a new colliding neighbor produces the same result in every fresh instance'
   const expected = colorsFor(commits, branches);
   const actual = colorsFor([...commits].reverse(), [...branches].reverse());
 
-  // Changed neighborhoods may recolor a path; the same final neighborhood may not.
+  // Collisions leave both fixed colors intact and do not join their paths.
   assertSameColors(expected, actual);
-  assert.notEqual(
+  assert.equal(
     expected.branches.get(incoming.name),
     expected.branches.get(existing.name),
   );
@@ -194,8 +194,9 @@ test('aliases and intermediate refs do not split one first-parent flow', () => {
   assert.equal(colors.paths.nodes.get('dev-older'), path);
   for (const name of ['dev', 'dev-alias', 'aaa-middle-ref']) {
     assert.equal(colors.paths.branches.get(name), path);
-    assert.equal(colors.branches.get(name), colors.nodes.get('dev-tip'));
+    assert.notEqual(colors.branches.get(name), undefined);
   }
+  assert.equal(colors.nodes.get('dev-tip'), colors.branches.get('dev'));
   assert.notEqual(colors.paths.nodes.get('root'), path);
 });
 

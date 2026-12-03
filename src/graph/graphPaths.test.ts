@@ -103,7 +103,7 @@ function assertWorkingOwnership(
     assert.equal(
       colors.nodes.get(sha),
       colors.branches.get('dev'),
-      `${sha} keeps dev's color`,
+      `${sha} uses its exclusive or shared color`,
     );
   }
   for (const sha of ['f1', 'f2']) {
@@ -530,10 +530,6 @@ test('a repository default inside a newer feature retains ownership and focus ac
         );
       }
       assert.equal(value.colors.paths.branches.get('marker'), ids.a3);
-      assert.notEqual(
-        value.colors.branches.get('feature'),
-        value.colors.branches.get('arbitraryriver'),
-      );
       const expectedDefault = new Set([ids.a3, ids.a2, ids.a1, ids.root]);
       for (const target of [
         { kind: 'branch', id: 'arbitraryriver' },

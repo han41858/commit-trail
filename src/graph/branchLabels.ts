@@ -4,7 +4,6 @@ export type Point = { x: number; y: number };
 export type BranchTrack = {
   name: string;
   lane: number;
-  color?: number;
   points: Point[];
   connections?: Point[][];
   headSha?: string;
@@ -12,7 +11,6 @@ export type BranchTrack = {
 export type BranchLabel = Point & {
   names: string[];
   lane: number;
-  color?: number;
   boxX?: number;
   boxY?: number;
   boxHeight?: number;
@@ -44,8 +42,6 @@ export function branchTracks(
   )) {
     const head = positions.get(ref.commit.sha);
     if (!head) continue;
-    const color =
-      colors?.branches.get(ref.name) ?? colors?.nodes.get(ref.commit.sha);
     const owner = colors?.paths.branches.get(ref.name);
     const sharesBase = spine.has(ref.commit.sha);
     const points: Point[] = [],
@@ -83,7 +79,6 @@ export function branchTracks(
       lane:
         lanes?.get(ref.commit.sha) ??
         Math.max(0, Math.round((head.x - 48) / 34)),
-      color,
       points,
       connections,
       headSha: ref.commit.sha,
@@ -347,7 +342,6 @@ export function visibleBranchLabels(
         ...head,
         names,
         lane: track.lane,
-        color: track.color,
         boxX: position.x,
         boxY: y,
         boxHeight: stackHeight,
@@ -372,7 +366,6 @@ export function visibleBranchLabels(
           ...head,
           names,
           lane: track.lane,
-          color: track.color,
           boxX: position.x,
           boxY: position.y,
           boxHeight: stackHeight,
@@ -408,7 +401,6 @@ export function visibleBranchLabels(
             ...point,
             names,
             lane: track.lane,
-            color: track.color,
             boxHeight: stackHeight,
           },
           rect = box(point),

@@ -7,13 +7,20 @@ import { graphColors } from './graphColors';
 function renderer(t: TestContext) {
   const original = globalThis.getComputedStyle;
   globalThis.getComputedStyle = () =>
-    ({ getPropertyValue: () => '#fff' }) as unknown as CSSStyleDeclaration;
+    ({
+      getPropertyValue: (name: string) => name,
+    }) as unknown as CSSStyleDeclaration;
   t.after(() => {
     globalThis.getComputedStyle = original;
   });
   const clips: { x: number; width: number }[] = [];
+  const badgeTexts = new Map<string, string>();
   const context = new Proxy(
     {
+      fillStyle: '',
+      fillText(text: string) {
+        badgeTexts.set(text, this.fillStyle);
+      },
       measureText: (text: string) => ({ width: [...text].length * 6 }),
       rect: (x: number, _y: number, width: number) => clips.push({ x, width }),
     },
@@ -22,7 +29,8 @@ function renderer(t: TestContext) {
   const name = 'feature/a-long-branch-name-next-to-commit-messages';
   return {
     clips,
-    draw: (width: number, maxLane: number, top = 100) => {
+    draw: (width: number, maxLane: number, top = 100, names = [name]) => {
+      badgeTexts.clear();
       const frame = graphFrame(width, maxLane, width <= 800);
       const result = drawGraphCanvas(
         context,
@@ -36,28 +44,30 @@ function renderer(t: TestContext) {
           positions: new Map(),
           dates: [],
           edges: [],
-          tones: graphColors([], [], 'main'),
-          tracks: [
-            {
-              name,
-              lane: maxLane,
-              points: [
-                { x: 48, y: 200 },
-                { x: 48 + maxLane * frame.spacing, y: 1200 },
-              ],
-            },
-          ],
+          tones: graphColors(
+            [],
+            names.map((name) => ({ name, commit: { sha: 'shared' } })),
+            'main',
+          ),
+          tracks: names.map((name) => ({
+            name,
+            lane: maxLane,
+            points: [
+              { x: 48, y: 200 },
+              { x: 48 + maxLane * frame.spacing, y: 1200 },
+            ],
+          })),
           selected: '',
           theme: 'light',
           narrow: width <= 800,
           badgeHeight: 18,
           badgeGap: 2,
-          displayNames: new Map([[name, name]]),
+          displayNames: new Map(names.map((name) => [name, name])),
         },
         () => 1,
         false,
       );
-      return { frame, badges: result.badges };
+      return { frame, badges: result.badges, badgeTexts };
     },
   };
 }
@@ -88,6 +98,21 @@ test('badges can use the full graph column when commit messages are hidden', (t)
   assert.equal(badges.length, 1);
   assert(badges[0].x + badges[0].width > 90);
   assert(badges[0].x + badges[0].width <= 180);
+});
+
+test('each badge at a shared head is painted using its own branch color', (t) => {
+  const names = ['main', 'dev'];
+  const refs = names.map((name) => ({ name, commit: { sha: 'shared' } }));
+  const { branches } = graphColors([], refs, 'main');
+  const { badges, badgeTexts } = renderer(t).draw(844, 0, 100, names);
+  assert.deepEqual(
+    badges.map(({ name }) => name),
+    names,
+  );
+  for (const name of names) {
+    assert.equal(badgeTexts.get(name), `--graph-${branches.get(name)}`);
+  }
+  assert.notEqual(badgeTexts.get('main'), badgeTexts.get('dev'));
 });
 
 function dateDrawing(t: TestContext, width: number, left = 0, maxLane = 0) {

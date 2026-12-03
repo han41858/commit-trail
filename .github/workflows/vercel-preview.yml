@@ -11,15 +11,6 @@ on:
         description: 'Pull request number linked to an Issue with the preview label'
         required: true
         type: number
-      deployment:
-        description: 'Existing Vercel deployment ID after a failed or uncertain request'
-        required: false
-        type: string
-      retry:
-        description: 'Retry a failed or confirmed missing Preview on the same HEAD'
-        required: false
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -59,15 +50,15 @@ jobs:
     needs: identify
     if: needs.identify.outputs.head != ''
     concurrency:
-      group: vercel-preview-${{ github.repository }}
+      group: vercel-preview-${{ github.repository }}-${{ needs.identify.outputs.head }}
       queue: max
       cancel-in-progress: false
-    environment: vercel-preview
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
       actions: read
       checks: write
+      deployments: read
       contents: read
       issues: read
       pull-requests: write
@@ -79,11 +70,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
-      - name: Deploy the verified PR HEAD
+      - name: Verify the Vercel Git preview for the PR HEAD
         run: node .github/scripts/vercel-preview.mjs
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_HEAD: ${{ needs.identify.outputs.head }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}

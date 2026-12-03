@@ -66,7 +66,7 @@ _Actual browser captures with public GitHub data. Mobile uses viewport emulation
 
 1. Open the [Live Demo](https://commit-trail-view.vercel.app/?repo=han41858%2Fcommit-trail).
 2. Enter `owner/repo` or a GitHub repository URL and press Enter. Or enter just an owner, such as `han41858`, then choose a repository from the list.
-3. Choose a branch, scroll through history and select a commit for details.
+3. Choose a branch, scroll through history and select a commit for details. Branch badges keep their colors when you switch the base branch or load older commits. Graph lines follow the history that identifies their owning branch.
 
 Submit an owner to browse its repositories in A–Z order, then filter the loaded list or use **Load more**. In Split view, check multiple repositories and choose **Add N repositories**. See the [owner selection guide](docs/owner-repositories.md) for access, filtering and pagination details.
 
