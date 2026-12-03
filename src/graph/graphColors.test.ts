@@ -127,8 +127,9 @@ test('branch badges and exclusive paths retain their colors across base changes 
     'dev',
     repository,
   );
-  assert.equal(after.nodes.get('root'), dev);
-  assert.equal(after.edges.get('root:ancestor'), dev);
+  const main = before.branches.get('main');
+  assert.equal(after.nodes.get('root'), main);
+  assert.equal(after.edges.get('root:ancestor'), main);
   assert.equal(after.edges.get('older-dev:root'), dev);
 });
 
@@ -163,5 +164,22 @@ test('a branch created at the repository default head keeps the default trunk co
     );
     assert.equal(after.edges.get('d:older'), before.branches.get('dev'));
     assert.equal(after.edges.get('work:d'), after.branches.get('feature'));
+  }
+});
+
+test('shared history uses main, then master, then the repository default', () => {
+  const commits = [
+    c('m', 'root'),
+    c('legacy', 'root'),
+    c('d', 'root'),
+    c('root'),
+  ];
+  const branches = [ref('dev', 'd'), ref('master', 'legacy'), ref('main', 'm')];
+  for (const [index, { name }] of branches.entries()) {
+    const refs = branches.slice(0, index + 1);
+    for (const base of refs) {
+      const colors = graphColors(commits, refs, base.name, undefined, 'dev');
+      assert.equal(colors.nodes.get('root'), colors.branches.get(name));
+    }
   }
 });

@@ -24,6 +24,7 @@ import {
   type Branch,
   type HistoryFrontier,
 } from '../shared/model';
+import { priorityBranchNames } from '../repository/recommendations';
 import { measuredLayout } from '../shared/debug/measuredLayout';
 import { branchTracks, branchLabelContentBottom } from './branchLabels';
 import { graphColors } from './graphColors';
@@ -170,14 +171,14 @@ export function Graph({
   // Split columns use their measured width with the existing responsive rules.
   const narrow = containerResponsive ? view.width <= 800 : screenNarrow;
   const head = baseHead || branches.find((b) => b.name === branch)?.commit.sha;
-  const defaultHead =
-    branch === defaultBranch
-      ? head
-      : branches.find((b) => b.name === defaultBranch)?.commit.sha;
-  const data = useMemo(
-    () => measuredLayout(commits, prior.current, head, defaultHead),
-    [commits, head, defaultHead],
-  );
+  const data = useMemo(() => {
+    const heads = new Map(branches.map((ref) => [ref.name, ref.commit.sha]));
+    const priorityHeads = priorityBranchNames(
+      branches,
+      defaultBranch ?? '',
+    ).map((name) => (name === branch && head ? head : heads.get(name)!));
+    return measuredLayout(commits, prior.current, head, priorityHeads);
+  }, [commits, branches, branch, head, defaultBranch]);
   useEffect(() => {
     prior.current = data.lanes;
   }, [data]);
