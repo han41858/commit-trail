@@ -1,6 +1,7 @@
 import { PopupBackdrop } from '../shared/ui/PopupBackdrop';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,6 +20,38 @@ import { monitorShareURL } from '../repository/repositoryLocation';
 import type { OwnerRepositories } from '../repository/OwnerRepositories';
 import { OwnerRepositoryPicker } from '../repository/OwnerRepositoryPicker';
 import { useOwnerRepositoryPicker } from '../repository/useOwnerRepositoryPicker';
+import { monitorSetupDropIndex } from './monitorSetupReorder';
+
+const reducedMotion = '(prefers-reduced-motion: reduce)';
+
+type SetupDrag = {
+  repository: string;
+  row: HTMLLIElement;
+  pointerId: number;
+  index: number;
+  offsetX: number;
+  offsetY: number;
+  height: number;
+  x: number;
+  y: number;
+  frame: number;
+};
+
+function MonitorSetupGrip() {
+  return (
+    <svg
+      width="16"
+      height="18"
+      viewBox="0 0 16 18"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {[4, 9, 14].flatMap((y) =>
+        [5, 11].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" />),
+      )}
+    </svg>
+  );
+}
 
 export function MonitorSetup({
   current,
@@ -61,7 +94,8 @@ export function MonitorSetup({
     addArea = useRef<HTMLDivElement>(null),
     scrollArea = useRef<HTMLDivElement>(null),
     field = useRef<HTMLInputElement>(null),
-    list = useRef<HTMLOListElement>(null);
+    list = useRef<HTMLOListElement>(null),
+    preview = useRef<HTMLDivElement>(null);
   const ownerPicker = useOwnerRepositoryPicker(
     owners,
     input,
@@ -69,11 +103,12 @@ export function MonitorSetup({
     field,
     selected.length < MONITOR_LIMIT,
   );
-  const drag = useRef<{
-    repository: string;
-    pointerId: number;
-    index: number;
-  } | null>(null);
+  const drag = useRef<SetupDrag | null>(null);
+  const beforeMove = useRef<Map<
+    HTMLLIElement,
+    { layoutTop: number; paintedTop: number }
+  > | null>(null);
+  const rowAnimations = useRef(new Map<HTMLLIElement, Animation>());
   const available =
     selected.length < MONITOR_LIMIT
       ? visits.entries.filter((entry) => !selected.includes(entry.repository))
@@ -92,6 +127,46 @@ export function MonitorSetup({
     const timer = window.setTimeout(() => setCopyStatus('idle'), 2000);
     return () => window.clearTimeout(timer);
   }, [copyStatus]);
+  useEffect(() => {
+    const motion = window.matchMedia(reducedMotion);
+    const animations = rowAnimations.current;
+    function stopAnimations() {
+      for (const animation of animations.values()) animation.cancel();
+      animations.clear();
+    }
+    motion.addEventListener('change', stopAnimations);
+    return () => {
+      motion.removeEventListener('change', stopAnimations);
+      if (drag.current) window.cancelAnimationFrame(drag.current.frame);
+      drag.current = null;
+      stopAnimations();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const previous = beforeMove.current;
+    beforeMove.current = null;
+    const element = list.current;
+    if (!previous || !element || window.matchMedia(reducedMotion).matches)
+      return;
+    const animations = rowAnimations.current;
+    for (const [row, before] of previous) {
+      if (row.parentElement !== element) continue;
+      const top = row.offsetTop;
+      if (before.layoutTop === top) continue;
+      animations.get(row)?.cancel();
+      animations.delete(row);
+      const dy = before.paintedTop - top;
+      if (Math.abs(dy) < 0.5) continue;
+      const animation = row.animate(
+        [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
+        { duration: 140, easing: 'ease-out' },
+      );
+      animations.set(row, animation);
+      animation.onfinish = () => {
+        if (animations.get(row) === animation) animations.delete(row);
+      };
+    }
+  }, [selected]);
   function resetCopy() {
     copySequence.current++;
     setCopyStatus('idle');
@@ -143,10 +218,103 @@ export function MonitorSetup({
     setSelected((names) => moveMonitorRepository(names, repository, index));
     resetCopy();
   }
+  function positionPreview(current: SetupDrag) {
+    if (preview.current)
+      preview.current.style.transform = `translate3d(${current.x - current.offsetX}px, ${current.y - current.offsetY}px, 0)`;
+  }
+  function updateDragTarget(current: SetupDrag) {
+    const element = list.current;
+    if (!element) return;
+    const rows = [...element.children] as HTMLLIElement[];
+    const listTop = element.getBoundingClientRect().top;
+    const centerY = current.y - current.offsetY + current.height / 2;
+    const target = monitorSetupDropIndex(rows, listTop, centerY);
+    if (target === undefined || current.index === target) return;
+
+    // Capture the visible positions once before React reorders the keyed rows.
+    // Transforms are useful for this animation snapshot, not for hit testing.
+    if (!beforeMove.current && !window.matchMedia(reducedMotion).matches) {
+      const positions = new Map<
+        HTMLLIElement,
+        { layoutTop: number; paintedTop: number }
+      >();
+      for (const row of rows) {
+        if (row === current.row) continue;
+        positions.set(row, {
+          layoutTop: row.offsetTop,
+          paintedTop: row.getBoundingClientRect().top - listTop,
+        });
+      }
+      beforeMove.current = positions;
+    }
+    current.index = target;
+    move(current.repository, target);
+  }
+  function scrollDrag(current: SetupDrag, lastTime: number, time: number) {
+    const panel = scrollArea.current;
+    if (drag.current !== current || !panel) return;
+    const rect = panel.getBoundingClientRect();
+    const edge = Math.min(28, rect.height / 2);
+    const step = Math.min(12, (time - lastTime) * 0.72);
+    const top = panel.scrollTop;
+    if (current.y > rect.bottom - edge) panel.scrollTop += step;
+    else if (current.y < rect.top + edge) panel.scrollTop -= step;
+    if (panel.scrollTop !== top) updateDragTarget(current);
+    current.frame = window.requestAnimationFrame((next) =>
+      scrollDrag(current, time, next),
+    );
+  }
+  function startDrag(
+    event: PointerEvent<HTMLButtonElement>,
+    repository: string,
+    index: number,
+  ) {
+    const element = list.current;
+    const row = event.currentTarget.closest('li');
+    const ghost = preview.current;
+    if (
+      !event.isPrimary ||
+      event.button !== 0 ||
+      drag.current ||
+      selected.length < 2 ||
+      !element ||
+      !row ||
+      !ghost
+    )
+      return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    const rect = row.getBoundingClientRect();
+    rowAnimations.current.get(row)?.cancel();
+    rowAnimations.current.delete(row);
+    const current: SetupDrag = {
+      repository,
+      row,
+      pointerId: event.pointerId,
+      index,
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top,
+      height: rect.height,
+      x: event.clientX,
+      y: event.clientY,
+      frame: 0,
+    };
+    drag.current = current;
+    ghost.style.width = `${rect.width}px`;
+    ghost.style.height = `${rect.height}px`;
+    positionPreview(current);
+    setDragging(repository);
+    setOrderStatus('');
+    element.setPointerCapture(current.pointerId);
+    current.frame = window.requestAnimationFrame((time) =>
+      scrollDrag(current, time, time),
+    );
+  }
   function finishDrag(event: PointerEvent<HTMLOListElement>) {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     drag.current = null;
+    window.cancelAnimationFrame(current.frame);
     setDragging('');
     if (list.current?.hasPointerCapture(current.pointerId))
       list.current.releasePointerCapture(current.pointerId);
@@ -203,7 +371,15 @@ export function MonitorSetup({
         <h2 id="monitor-setup-title">
           {editing ? 'Manage repositories' : 'Split view'}
         </h2>
-        <div className="monitor-setup-body" ref={scrollArea}>
+        <div
+          className="monitor-setup-body"
+          data-reordering={Boolean(dragging)}
+          ref={scrollArea}
+          onScroll={(event) => {
+            if (drag.current && event.target === event.currentTarget)
+              updateDragTarget(drag.current);
+          }}
+        >
           <p>
             Watch up to {MONITOR_LIMIT} repositories side by side. Landscape
             works best.
@@ -214,38 +390,22 @@ export function MonitorSetup({
             aria-label="Selected repositories"
             onPointerMove={(event) => {
               const current = drag.current;
-              if (
-                !current ||
-                current.pointerId !== event.pointerId ||
-                !list.current
-              )
-                return;
-              const rows = [...list.current.children];
-              let target = 0,
-                distance = Infinity;
-              rows.forEach((row, index) => {
-                const rect = row.getBoundingClientRect(),
-                  next = Math.abs(event.clientY - (rect.top + rect.height / 2));
-                if (next < distance) {
-                  target = index;
-                  distance = next;
-                }
-              });
-              current.index = target;
-              move(current.repository, target);
-              const panel = scrollArea.current;
-              if (panel) {
-                const rect = panel.getBoundingClientRect();
-                if (event.clientY > rect.bottom - 28) panel.scrollTop += 12;
-                else if (event.clientY < rect.top + 28) panel.scrollTop -= 12;
-              }
+              if (!current || current.pointerId !== event.pointerId) return;
+              current.x = event.clientX;
+              current.y = event.clientY;
+              positionPreview(current);
+              updateDragTarget(current);
             }}
             onPointerUp={finishDrag}
             onPointerCancel={finishDrag}
             onLostPointerCapture={finishDrag}
           >
             {selected.map((repository, index) => (
-              <li key={repository} data-dragging={dragging === repository}>
+              <li
+                key={repository}
+                className="monitor-selected-row"
+                data-dragging={dragging === repository}
+              >
                 <button
                   type="button"
                   className="monitor-drag"
@@ -254,29 +414,12 @@ export function MonitorSetup({
                   aria-pressed={dragging === repository}
                   disabled={selected.length < 2}
                   title="Drag or use Up/Down to reorder"
-                  onPointerDown={(event) => {
-                    if (
-                      !event.isPrimary ||
-                      event.button !== 0 ||
-                      drag.current ||
-                      selected.length < 2
-                    )
-                      return;
-                    event.preventDefault();
-                    event.currentTarget.focus({ preventScroll: true });
-                    drag.current = {
-                      repository,
-                      pointerId: event.pointerId,
-                      index,
-                    };
-                    setDragging(repository);
-                    setOrderStatus('');
-                    list.current?.setPointerCapture(event.pointerId);
-                  }}
+                  onPointerDown={(event) => startDrag(event, repository, index)}
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
                       return;
                     event.preventDefault();
+                    if (drag.current) return;
                     const target = Math.max(
                       0,
                       Math.min(
@@ -290,21 +433,11 @@ export function MonitorSetup({
                     );
                   }}
                 >
-                  <svg
-                    width="16"
-                    height="18"
-                    viewBox="0 0 16 18"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    {[4, 9, 14].flatMap((y) =>
-                      [5, 11].map((x) => (
-                        <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" />
-                      )),
-                    )}
-                  </svg>
+                  <MonitorSetupGrip />
                 </button>
-                <span title={repository}>{repository}</span>
+                <span className="monitor-selected-name" title={repository}>
+                  {repository}
+                </span>
                 <button
                   type="button"
                   aria-label={`Remove ${repository} from monitor`}
@@ -447,6 +580,21 @@ export function MonitorSetup({
           >
             {editing ? 'Apply changes' : 'Start split view'}
           </button>
+        </div>
+        <div
+          className="monitor-selected-row monitor-selected-preview"
+          ref={preview}
+          aria-hidden="true"
+        >
+          {dragging && (
+            <>
+              <span className="monitor-selected-preview-action monitor-drag">
+                <MonitorSetupGrip />
+              </span>
+              <span className="monitor-selected-name">{dragging}</span>
+              <span className="monitor-selected-preview-action">×</span>
+            </>
+          )}
         </div>
       </section>
     </PopupBackdrop>
