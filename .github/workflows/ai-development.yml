@@ -1,5 +1,5 @@
-name: AI development
-run-name: "AI development for Issue #${{ github.event.issue.number || inputs.issue }}${{ inputs.base_recovery && format(' · base recovery {0}', inputs.base_recovery) || '' }}"
+name: AI 자동 개발
+run-name: "AI 자동 개발 · 이슈 #${{ github.event.issue.number || inputs.issue }}${{ inputs.base_recovery && format(' · 기준 복구 {0}', inputs.base_recovery) || '' }}"
 
 on:
   issues:
@@ -31,6 +31,7 @@ permissions: {}
 
 jobs:
   pipeline:
+    name: 개발 및 교차 리뷰
     if: >-
       github.ref == 'refs/heads/dev' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -56,19 +57,19 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
-      - name: Locate npm download cache
+      - name: npm 다운로드 캐시 위치 확인
         id: npm-cache
         run: |
           printf 'path=%s\n' "$(npm config get cache)" >> "$GITHUB_OUTPUT"
           printf 'arch=%s\n' "$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
       # Match setup-node's npm cache key in CI, without saving candidate caches.
-      - name: Restore CI npm downloads
+      - name: CI npm 다운로드 캐시 복원
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         continue-on-error: true
         with:
           path: ${{ steps.npm-cache.outputs.path }}
           key: node-cache-${{ runner.os }}-${{ steps.npm-cache.outputs.arch }}-npm-${{ hashFiles('package-lock.json') }}
-      - name: Develop and review
+      - name: 개발 및 리뷰 실행
         run: node .github/scripts/ai-development/run.mjs
         env:
           GH_TOKEN: ${{ github.token }}

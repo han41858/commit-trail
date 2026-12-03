@@ -1,4 +1,5 @@
 name: CI
+run-name: "CI · ${{ github.event.pull_request.number && format('PR #{0}', github.event.pull_request.number) || github.ref_name }}"
 
 on:
   pull_request:
@@ -20,37 +21,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out repository
+      - name: 저장소 체크아웃
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
 
       # Keep this required job running even for documentation-only changes.
-      - name: Enforce dev to main promotion
+      - name: dev에서 main으로의 승격 경로 확인
         env:
           PROMOTION_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: node .github/scripts/check-promotion.mjs
 
-      - name: Classify changed files
+      - name: 변경 파일 분류
         id: impact
         continue-on-error: true
         run: node .github/scripts/change-impact.mjs --ci
 
-      - name: Set up Node.js
+      - name: Node.js 설정
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Install dependencies
+      - name: 의존성 설치
         run: npm ci --no-audit --no-fund
 
-      - name: Check formatting
+      - name: 포맷 검사
         run: npm run format:check
 
-      - name: Run tests
+      - name: 앱 테스트 실행
         if: steps.impact.outputs.docs_only != 'true'
         run: npm test
 
@@ -58,10 +59,10 @@ jobs:
         if: steps.impact.outputs.docs_only != 'true'
         run: node --test --test-isolation=none .github/scripts/*.test.mjs
 
-      - name: Build
+      - name: 빌드
         if: steps.impact.outputs.docs_only != 'true'
         run: npm run build
 
-      - name: Documentation-only result
+      - name: 문서 전용 변경 검사 결과
         if: steps.impact.outputs.docs_only == 'true'
         run: echo 'Documentation only; formatting checked, application tests and build are unnecessary.'

@@ -1,6 +1,11 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { NeedsHuman, pullMarker, reviewMarker } from './engine.mjs';
+import {
+  NeedsHuman,
+  matchDevelopmentRunTitle,
+  pullMarker,
+  reviewMarker,
+} from './engine.mjs';
 import { agents, config } from './config.mjs';
 import { verifyCredentialIsolation } from './credentials.mjs';
 
@@ -452,7 +457,6 @@ export function createGitHub({
       });
     },
     async hasActiveDevelopment(issue, base, { runId, attempt }) {
-      const title = `AI development for Issue #${issue}`;
       const active = [
         'queued',
         'pending',
@@ -477,10 +481,8 @@ export function createGitHub({
             if (
               runs.some(
                 (run) =>
-                  (run.display_title === title ||
-                    run.display_title?.startsWith(
-                      `${title} · base recovery `,
-                    )) &&
+                  matchDevelopmentRunTitle(run.display_title)?.[1] ===
+                    String(issue) &&
                   // The run that already saved the waiting state may still be closing.
                   (run.id !== runId || run.run_attempt !== attempt),
               )
