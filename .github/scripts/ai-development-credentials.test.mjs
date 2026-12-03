@@ -115,6 +115,25 @@ test('unsafe or unverifiable credentials stop publication instead of trusting re
   );
 });
 
+test('reports the failed metadata endpoint and HTTP status without exposing the response', async () => {
+  const endpoint = '/environments/Preview/secrets';
+  const values = metadata();
+  await assert.rejects(
+    verifyCredentialIsolation(async (path) => {
+      if (path.startsWith(endpoint))
+        throw Object.assign(new Error('private response body'), {
+          status: 403,
+        });
+      return structuredClone(values.get(path));
+    }, settings),
+    (error) =>
+      error instanceof NeedsHuman &&
+      error.message.includes(endpoint) &&
+      error.message.includes('HTTP 403') &&
+      !error.message.includes('private response body'),
+  );
+});
+
 test('the adapter rechecks isolation before each mutation and never sends a rejected commit', async () => {
   const values = metadata();
   const writes = [];

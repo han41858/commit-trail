@@ -1,15 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createVercel, deployPreview } from './vercel-preview.mjs';
+import { deployPreview, findGitPreview } from './vercel-preview.mjs';
 
-const repository = 'owner/repo';
+const repository = 'han41858/commit-trail';
 const head = 'a'.repeat(40);
-const repo = { full_name: repository, id: 123 };
+const otherHead = 'b'.repeat(40);
+const repo = { full_name: repository };
 const pull = {
   number: 17,
   state: 'open',
   base: { ref: 'dev', repo },
   head: { ref: 'feature/graph', sha: head, repo },
+};
+const bot = { id: 35613825, login: 'vercel[bot]', type: 'Bot' };
+const deployment = {
+  id: 123,
+  sha: head,
+  environment: 'Preview',
+  production_environment: false,
+  creator: bot,
+};
+const url = 'https://commit-trail-abcdef-han41858.vercel.app';
+const status = {
+  state: 'success',
+  environment: 'Preview',
+  creator: bot,
+  environment_url: url,
 };
 
 function fixture() {
@@ -17,9 +33,10 @@ function fixture() {
     current: structuredClone(pull),
     requested: true,
     requiredJob: 'success',
-    check: null,
+    deployments: [deployment],
+    status,
+    writes: [],
     notices: new Map(),
-    calls: [],
   };
   const github = {
     pull: async () => data.current,
@@ -28,49 +45,27 @@ function fixture() {
     ciJobs: async () => [
       { name: 'Test and build', conclusion: data.requiredJob },
     ],
-    previewCheck: async () => data.check,
+    previewDeployments: async (sha) => {
+      assert.equal(sha, head);
+      return data.deployments;
+    },
+    latestDeploymentStatus: async (id) => {
+      assert.equal(id, deployment.id);
+      return data.status;
+    },
+    previewCheck: async () => ({ id: 14 }),
     notice: async (_, body, key) => data.notices.set(key, body),
-    setPreviewCheck: async (_, { deployment, conclusion, url }) => {
-      data.check = {
-        id: 14,
-        status: conclusion ? 'completed' : 'in_progress',
-        conclusion,
-        details_url: url,
-        output: { text: deployment ?? 'reserved' },
-      };
-      return data.check;
-    },
-  };
-  const vercel = {
-    verifyConfiguration() {},
-    async create(source) {
-      data.calls.push(source);
-      assert.match(data.check.output.text, /^reserved:/);
-      return 'dpl_test';
-    },
-    find: async () => undefined,
-    get: async () => ({
-      readyState: 'READY',
-      url: 'https://preview.vercel.app',
-    }),
+    setPreviewCheck: async (state, check) => data.writes.push({ state, check }),
   };
   return {
     data,
     github,
-    vercel,
     run: (options) =>
-      deployPreview({
-        github,
-        vercel,
-        repository,
-        pull,
-        attempts: 1,
-        ...options,
-      }),
+      deployPreview({ github, repository, pull, attempts: 1, ...options }),
   };
 }
 
-test('deploys only the labeled PR head after required CI and deduplicates its success', async () => {
+test('publishes a successful check only for the labeled current PR after required CI', async () => {
   const { data, run } = fixture();
   data.requested = false;
   await run();
@@ -78,120 +73,102 @@ test('deploys only the labeled PR head after required CI and deduplicates its su
   data.requiredJob = 'skipped';
   await run();
   data.requiredJob = 'success';
-  await run({
-    ciRun: { head_sha: 'b'.repeat(40), head_branch: pull.head.ref },
-  });
-  assert.deepEqual(data.calls, []);
+  await run({ ciRun: { head_sha: otherHead, head_branch: pull.head.ref } });
+  assert.deepEqual(data.writes, []);
+
   await run();
-  await run();
-  assert.deepEqual(data.calls, [
-    { repoId: repo.id, ref: pull.head.ref, sha: head },
-  ]);
-  assert.equal(data.check.conclusion, 'success');
-  assert.equal(data.check.details_url, 'https://preview.vercel.app');
+  const [{ state, check }] = data.writes;
+  assert.equal(state.head, head);
+  assert.equal(check.id, 14);
+  assert.equal(check.conclusion, 'success');
+  assert.equal(check.deployment, '123');
+  assert.equal(check.url, url);
   assert.equal(data.notices.size, 1);
 });
 
-test('a lost response cannot duplicate a deployment and can be recovered by ID', async () => {
-  const { data, run, vercel } = fixture();
-  vercel.create = async () => {
-    throw new Error('connection lost');
-  };
-  await assert.rejects(run(), /connection lost/);
-  await assert.rejects(run(), /찾지 못했습니다/);
-  assert.match(data.check.output.text, /^reserved:/);
-  await run({ suppliedDeployment: 'dpl_test' });
-  assert.equal(data.check.conclusion, 'success');
+test('matches Vercel-created Preview records and rejects foreign or stale proof', async () => {
+  const { data, github } = fixture();
+  for (const changes of [
+    { sha: otherHead },
+    { creator: { ...bot, id: 1 } },
+    { environment: 'Production' },
+    { production_environment: true },
+  ]) {
+    data.deployments = [{ ...deployment, ...changes }];
+    assert.equal(await findGitPreview(github, head), undefined);
+  }
+  data.deployments = [deployment];
+  for (const changes of [
+    { state: 'pending' },
+    { environment: 'Production' },
+    { creator: { ...bot, type: 'User' } },
+    { environment_url: 'https://commit-trail-abc-anotherteam.vercel.app' },
+    {
+      environment_url:
+        'https://commit-trail-abcdef-han41858.vercel.app@evil.test',
+    },
+  ]) {
+    data.status = { ...status, ...changes };
+    assert.equal(await findGitPreview(github, head), undefined);
+  }
+  data.status = status;
+  assert.deepEqual(await findGitPreview(github, head), {
+    id: 123,
+    url,
+    conclusion: 'success',
+  });
 });
 
-test('a rejected request can be retried after correcting the configuration', async () => {
-  const { data, run, vercel } = fixture();
-  const create = vercel.create;
-  vercel.create = async () => {
-    throw Object.assign(new Error('HTTP 429'), { rejected: true });
+test('waits for Git Integration and never approves a PR that changed meanwhile', async () => {
+  const { data, run } = fixture();
+  data.deployments = [];
+  await assert.rejects(run(), /프리뷰를 확인하지 못했습니다/);
+  assert.equal(data.writes[0].check.conclusion, 'action_required');
+  data.writes.length = 0;
+  await run({
+    attempts: 2,
+    sleep: async () => {
+      data.deployments = [deployment];
+      data.current.head.sha = otherHead;
+    },
+  });
+  assert.deepEqual(data.writes, []);
+});
+
+test('rechecks the current PR after reading a successful deployment', async () => {
+  const { data, github, run } = fixture();
+  github.latestDeploymentStatus = async () => {
+    data.requested = false;
+    return status;
   };
-  await assert.rejects(run(), /HTTP 429/);
-  assert.equal(data.check.conclusion, 'action_required');
-  vercel.create = create;
   await run();
-  assert.equal(data.check.conclusion, 'success');
+  assert.deepEqual(data.writes, []);
 });
 
-test('an uncertain response reuses its reservation and requires explicit retry if no deployment exists', async () => {
-  const { data, run, vercel } = fixture();
-  const create = vercel.create;
-  vercel.create = async () => {
-    throw new Error('HTTP 503');
-  };
-  await assert.rejects(run(), /503/);
-  const reservation = data.check.output.text.split(':')[1];
-  vercel.find = async (state, request) => {
-    assert.equal(state.head, head);
-    assert.equal(request, reservation);
-  };
-  await assert.rejects(run(), /찾지 못했습니다/);
-  vercel.create = create;
-  await run({ retry: true });
-  assert.equal(data.check.conclusion, 'success');
-  assert.equal(data.calls.length, 1);
-});
-
-test('a terminal build can be retried or replaced by a verified deployment', async () => {
-  for (const suppliedDeployment of [undefined, 'dpl_replacement']) {
-    const { data, run, vercel } = fixture();
-    const get = vercel.get;
-    vercel.get = async () => ({ readyState: 'ERROR' });
-    await assert.rejects(run(), /배포에 실패/);
-    await assert.rejects(run(), /수동 실행/);
-    vercel.get = get;
-    await run({ retry: !suppliedDeployment, suppliedDeployment });
-    assert.equal(data.check.conclusion, 'success');
-    assert.equal(data.check.output.text, suppliedDeployment ?? 'dpl_test');
-    assert.equal(data.calls.length, suppliedDeployment ? 1 : 2);
+test('records a trusted Vercel build failure immediately without waiting', async () => {
+  for (const state of ['failure', 'error']) {
+    const { data, run } = fixture();
+    data.status = { ...status, state };
+    await assert.rejects(
+      run({
+        attempts: 2,
+        sleep: async () => assert.fail('polled a terminal build'),
+      }),
+      /빌드가 실패/,
+    );
+    assert.equal(data.writes[0].check.conclusion, 'failure');
+    assert.equal(data.writes[0].check.url, url);
+    assert.equal(data.notices.size, 0);
   }
 });
 
-test('Vercel uses the exact source SHA and accepts only a matching Preview result', async () => {
-  let target = null;
-  let sha = head;
-  const vercel = createVercel({
-    project: 'prj_test',
-    team: 'team_test',
-    token: 'test',
-    async request(url, options) {
-      assert.equal(url.origin, 'https://api.vercel.com');
-      assert.equal(url.searchParams.get('teamId'), 'team_test');
-      if (options.method === 'POST') {
-        assert.deepEqual(JSON.parse(options.body), {
-          name: 'commit-trail',
-          project: 'prj_test',
-          gitSource: {
-            type: 'github',
-            repoId: repo.id,
-            ref: pull.head.ref,
-            sha: head,
-          },
-        });
-        return Response.json({ id: 'dpl_test' });
-      }
-      return Response.json({
-        id: 'dpl_test',
-        projectId: 'prj_test',
-        target,
-        gitSource: { sha },
-        readyState: 'READY',
-        url: 'preview.vercel.app',
-      });
-    },
-  });
-  assert.equal(
-    await vercel.create({ repoId: repo.id, ref: pull.head.ref, sha: head }),
-    'dpl_test',
-  );
-  assert.equal((await vercel.get('dpl_test', head)).readyState, 'READY');
-  target = 'production';
-  await assert.rejects(vercel.get('dpl_test', head), /일치하지/);
-  target = null;
-  sha = 'b'.repeat(40);
-  await assert.rejects(vercel.get('dpl_test', head), /일치하지/);
+test('pending and failed latest previews do not reuse an older success', async () => {
+  const { data, github } = fixture();
+  data.deployments = [{ ...deployment, id: 124 }, deployment];
+  for (const state of [undefined, 'pending', 'error']) {
+    github.latestDeploymentStatus = async (id) =>
+      id === 124 ? state && { ...status, state } : status;
+    const result = await findGitPreview(github, head);
+    assert.equal(result?.conclusion, state === 'error' ? 'failure' : undefined);
+  }
 });

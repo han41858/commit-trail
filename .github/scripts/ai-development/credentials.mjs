@@ -7,7 +7,15 @@ const requiredSecrets = [
 ];
 
 // Check metadata only. Secret values are never read or included in a model context.
-export async function verifyCredentialIsolation(api, { environment, base }) {
+export async function verifyCredentialIsolation(
+  request,
+  { environment, base },
+) {
+  let path;
+  const api = (endpoint) => {
+    path = endpoint;
+    return request(endpoint);
+  };
   try {
     const repository = await api('');
     if (repository.owner?.type !== 'User')
@@ -53,8 +61,12 @@ export async function verifyCredentialIsolation(api, { environment, base }) {
     }
   } catch (error) {
     if (error instanceof NeedsHuman) throw error;
+    const status = Number.isInteger(error?.status)
+      ? `HTTP ${error.status}`
+      : '응답 확인 실패';
+    const endpoint = path?.split('?')[0] || '/';
     throw new NeedsHuman(
-      `${environment} Environment와 Secret 격리를 확인할 수 없습니다. Environment의 dev 전용 브랜치 규칙과 게시 토큰의 Actions·Secrets·Environments 읽기 권한을 확인하세요.`,
+      `게시 토큰으로 GitHub 저장소 API의 ${endpoint} 조회를 확인하지 못했습니다 (${status}). ${environment} Environment의 AI_AUTOMATION_TOKEN 만료일·저장소 범위·Actions·Secrets·Environments 읽기 권한을 확인하세요.`,
     );
   }
 }
