@@ -29,7 +29,13 @@ function renderer(t: TestContext) {
   const name = 'feature/a-long-branch-name-next-to-commit-messages';
   return {
     clips,
-    draw: (width: number, maxLane: number, top = 100, names = [name]) => {
+    draw: (
+      width: number,
+      maxLane: number,
+      top = 100,
+      names = [name],
+      defaultBranch?: string,
+    ) => {
       badgeTexts.clear();
       const frame = graphFrame(width, maxLane, width <= 800);
       const result = drawGraphCanvas(
@@ -48,6 +54,8 @@ function renderer(t: TestContext) {
             [],
             names.map((name) => ({ name, commit: { sha: 'shared' } })),
             'main',
+            undefined,
+            defaultBranch,
           ),
           tracks: names.map((name) => ({
             name,
@@ -102,17 +110,13 @@ test('badges can use the full graph column when commit messages are hidden', (t)
 
 test('each badge at a shared head is painted using its own branch color', (t) => {
   const names = ['main', 'dev'];
-  const refs = names.map((name) => ({ name, commit: { sha: 'shared' } }));
-  const { branches } = graphColors([], refs, 'main');
-  const { badges, badgeTexts } = renderer(t).draw(844, 0, 100, names);
+  const { badges, badgeTexts } = renderer(t).draw(844, 0, 100, names, 'dev');
   assert.deepEqual(
     badges.map(({ name }) => name),
     names,
   );
-  for (const name of names) {
-    assert.equal(badgeTexts.get(name), `--graph-${branches.get(name)}`);
-  }
-  assert.notEqual(badgeTexts.get('main'), badgeTexts.get('dev'));
+  assert.equal(badgeTexts.get('main'), '--graph-0');
+  assert.equal(badgeTexts.get('dev'), '--graph-2');
 });
 
 function dateDrawing(t: TestContext, width: number, left = 0, maxLane = 0) {

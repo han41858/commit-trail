@@ -17,6 +17,13 @@ function paletteColor(key: string) {
   return (hash >>> 0) % GRAPH_COLOR_COUNT;
 }
 
+function branchColor(name: string, repo: string, defaultBranch?: string) {
+  if (name === 'main') return 0;
+  if (name === 'master') return 1;
+  if (defaultBranch && name === defaultBranch) return 2;
+  return paletteColor(`${repo}:${name}`);
+}
+
 export function graphColors(
   commits: Commit[],
   branches: Branch[],
@@ -43,7 +50,7 @@ export function graphColors(
 
   const repo = repository.toLowerCase();
   const branchColors = new Map(
-    branches.map(({ name }) => [name, paletteColor(`${repo}:${name}`)]),
+    branches.map(({ name }) => [name, branchColor(name, repo, defaultBranch)]),
   );
   const priority = new Map(
     [...colorPaths.heads.keys()].map((sha, index) => [sha, index]),
