@@ -7,7 +7,6 @@ export function visibleGraphEdges(
   commits: readonly Commit[],
   positions: ReadonlyMap<string, { x: number; y: number }>,
   spine: ReadonlySet<string>,
-  origin: number,
   reverse: boolean,
   top: number,
   bottom: number,
@@ -20,7 +19,7 @@ export function visibleGraphEdges(
       const loaded = positions.get(parent.sha);
       const primary = spine.has(commit.sha) && index === 0;
       const to = loaded || {
-        x: primary ? origin : from.x,
+        x: from.x,
         y: from.y + (reverse ? -ROW / 2 : ROW / 2),
       };
       if (
