@@ -50,7 +50,7 @@ jobs:
     needs: identify
     if: needs.identify.outputs.head != ''
     concurrency:
-      group: vercel-preview-${{ github.repository }}
+      group: vercel-preview-${{ github.repository }}-${{ needs.identify.outputs.head }}
       queue: max
       cancel-in-progress: false
     runs-on: ubuntu-latest

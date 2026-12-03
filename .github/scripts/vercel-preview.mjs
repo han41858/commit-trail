@@ -21,13 +21,16 @@ export async function findGitPreview(github, head) {
     )
       continue;
     const status = await github.latestDeploymentStatus(deployment.id);
-    if (
-      status?.state === 'success' &&
-      status.environment === 'Preview' &&
-      vercelBot(status.creator) &&
-      previewUrl.test(status.environment_url || '')
-    )
-      return { id: deployment.id, url: status.environment_url };
+    if (status?.environment !== 'Preview' || !vercelBot(status.creator)) return;
+    const url = previewUrl.test(status.environment_url || '')
+      ? status.environment_url
+      : undefined;
+    if (status.state === 'success' && url)
+      return { id: deployment.id, url, conclusion: 'success' };
+    if (['failure', 'error'].includes(status.state))
+      return { id: deployment.id, url, conclusion: 'failure' };
+    // A newer preview still building must not reuse a previous success.
+    return;
   }
 }
 
@@ -88,9 +91,14 @@ export async function deployPreview({
         id: existing?.id,
         deployment: String(deployment.id),
         url: deployment.url,
-        conclusion: 'success',
-        summary: '현재 PR 커밋과 일치하는 Vercel Git 연동 프리뷰입니다.',
+        conclusion: deployment.conclusion,
+        summary:
+          deployment.conclusion === 'success'
+            ? '현재 PR 커밋과 일치하는 Vercel Git 연동 프리뷰입니다.'
+            : '현재 PR 커밋의 Vercel 빌드가 실패했습니다. Vercel에서 빌드를 확인하세요.',
       });
+      if (deployment.conclusion === 'failure')
+        throw new Error('현재 PR 커밋의 Vercel 빌드가 실패했습니다.');
       await github.notice(
         state.pull,
         `커밋 ${state.head}의 [Vercel 프리뷰](${deployment.url})가 준비됐습니다. AI PR은 확인 후 AI development의 preview_approved_head에 이 SHA를 입력해 주세요.`,
@@ -100,9 +108,15 @@ export async function deployPreview({
     }
     if (attempt + 1 < attempts) await sleep();
   }
-  throw new Error(
-    '현재 PR 커밋의 Vercel Git 연동 프리뷰를 확인하지 못했습니다. Vercel에서 빌드 상태를 확인한 뒤 다시 실행하세요.',
-  );
+  if (!(await eligible())) return;
+  const summary =
+    '현재 PR 커밋의 Vercel Git 연동 프리뷰를 확인하지 못했습니다. Vercel에서 빌드 상태를 확인한 뒤 다시 실행하세요.';
+  await github.setPreviewCheck(state, {
+    id: existing?.id,
+    conclusion: 'action_required',
+    summary,
+  });
+  throw new Error(summary);
 }
 
 async function main() {

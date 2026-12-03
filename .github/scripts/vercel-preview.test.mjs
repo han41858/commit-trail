@@ -100,7 +100,6 @@ test('matches Vercel-created Preview records and rejects foreign or stale proof'
   data.deployments = [deployment];
   for (const changes of [
     { state: 'pending' },
-    { state: 'failure' },
     { environment: 'Production' },
     { creator: { ...bot, type: 'User' } },
     { environment_url: 'https://commit-trail-abc-anotherteam.vercel.app' },
@@ -113,13 +112,19 @@ test('matches Vercel-created Preview records and rejects foreign or stale proof'
     assert.equal(await findGitPreview(github, head), undefined);
   }
   data.status = status;
-  assert.deepEqual(await findGitPreview(github, head), { id: 123, url });
+  assert.deepEqual(await findGitPreview(github, head), {
+    id: 123,
+    url,
+    conclusion: 'success',
+  });
 });
 
 test('waits for Git Integration and never approves a PR that changed meanwhile', async () => {
   const { data, run } = fixture();
   data.deployments = [];
   await assert.rejects(run(), /프리뷰를 확인하지 못했습니다/);
+  assert.equal(data.writes[0].check.conclusion, 'action_required');
+  data.writes.length = 0;
   await run({
     attempts: 2,
     sleep: async () => {
@@ -138,4 +143,32 @@ test('rechecks the current PR after reading a successful deployment', async () =
   };
   await run();
   assert.deepEqual(data.writes, []);
+});
+
+test('records a trusted Vercel build failure immediately without waiting', async () => {
+  for (const state of ['failure', 'error']) {
+    const { data, run } = fixture();
+    data.status = { ...status, state };
+    await assert.rejects(
+      run({
+        attempts: 2,
+        sleep: async () => assert.fail('polled a terminal build'),
+      }),
+      /빌드가 실패/,
+    );
+    assert.equal(data.writes[0].check.conclusion, 'failure');
+    assert.equal(data.writes[0].check.url, url);
+    assert.equal(data.notices.size, 0);
+  }
+});
+
+test('pending and failed latest previews do not reuse an older success', async () => {
+  const { data, github } = fixture();
+  data.deployments = [{ ...deployment, id: 124 }, deployment];
+  for (const state of [undefined, 'pending', 'error']) {
+    github.latestDeploymentStatus = async (id) =>
+      id === 124 ? state && { ...status, state } : status;
+    const result = await findGitPreview(github, head);
+    assert.equal(result?.conclusion, state === 'error' ? 'failure' : undefined);
+  }
 });

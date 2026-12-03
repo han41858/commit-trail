@@ -191,6 +191,11 @@ Vercel 프로젝트 `commit-trail`을 `han41858/commit-trail`과 연결하고 Pr
 Vercel Preview도 켜 둔다(`previewDeploymentsDisabled: false`). `gitProviderOptions.createDeployments`는
 GitHub 배포 기록을 제어하며 Vercel 빌드 스위치와는 다르다.
 
+기존 프로젝트를 점검했을 때 Preview 환경 변수는 없었고, Vercel Authentication은 커스텀 도메인을 제외한
+배포에 적용되어 있었다. 작업 브랜치의 코드는 CI·교차 리뷰 전에 Vercel이 빌드하므로 Preview 환경에 빌드 중
+노출될 수 있는 비밀 값을 추가하기 전에 이 정책을 재검토한다. 포크 배포 정책과 빌드 쿼터는 이 점검에서 확인하지
+못했다. 작업 브랜치 푸시마다 빌드될 수 있으므로 사용량 및 대기열은 Vercel에서 확인한다.
+
 기능·수정·문서·설정 작업은 최신 `dev`에서 분기하고 `dev` 대상 PR로 먼저 반영한다. `dev`는 통합 Preview,
 `main`은 Production을 배포한다. 확인된 빌드 비대상 문서만 변경한 경우에는 아래 규칙으로 자동 빌드를 취소한다.
 
@@ -209,6 +214,9 @@ GitHub에 기록된 Vercel 봇의 `Preview` 배포 SHA를 PR의 현재 HEAD와 �
 Commit Trail 프로젝트의 프리뷰 URL을 확인한다. GitHub Actions 기본 토큰의 배포 읽기 권한을 사용한다.
 Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.createDeployments: enabled`).
 
+Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실패를 표시한다. 제한 시간까지 유효한 배포 상태를
+확인하지 못하면 PR 검사에서 조치가 필요하다고 표시한다. 서로 다른 HEAD의 확인 작업은 독립적으로 실행된다.
+
 배포가 늦어 검사 시간이 끝났다면 Vercel에서 해당 커밋의 프리뷰 상태를 확인한 뒤 **Vercel Preview → Run workflow**에서
 `dev`와 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `dev`를
 작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
@@ -216,6 +224,10 @@ Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.c
 PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
 **AI development → Run workflow**에서 `dev`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
 자동 머지를 재개한다. 커밋이 바뀌면 프리뷰와 확인을 다시 거친다.
+
+이 방식으로 전환한 뒤 이전 워크플로에서만 쓰던 `vercel-preview` Environment 설정을 정리할 수 있다. 다른
+워크플로가 참조하지 않는지 확인한 후 `VERCEL_TOKEN` Secret과 `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`
+변수를 삭제하고, 이 용도로만 발급한 Vercel 토큰을 폐기한다.
 
 ### CI 이벤트 처리
 
