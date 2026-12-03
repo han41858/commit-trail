@@ -16,6 +16,7 @@ import type {
   ReleaseInfo,
 } from '../shared/github/CommitInfo';
 import { layout, ROW, type Commit } from '../shared/model';
+import { priorityBranchNames } from '../repository/recommendations';
 
 const edgeCommit = (sha: string, ...parents: string[]): Commit => ({
   sha,
@@ -58,7 +59,7 @@ for (const fork of ['dev-tip', 'dev-parent']) {
         commits,
         previous,
         references.get(base),
-        references.get('dev'),
+        [references.get('dev')!],
       );
       const positions = new Map(
         ordered.map(({ sha }, row) => [
@@ -135,6 +136,39 @@ for (const fork of ['dev-tip', 'dev-parent']) {
     });
   });
 }
+
+test('main, master and the repository default reserve lanes in priority order', () => {
+  const commits = [
+    edgeCommit('topic', 'dev-parent'),
+    edgeCommit('dev-tip', 'dev-parent'),
+    edgeCommit('dev-parent', 'root'),
+    edgeCommit('master-tip', 'root'),
+    edgeCommit('main-tip', 'root'),
+    edgeCommit('root'),
+  ];
+  const refs = ['dev', 'master', 'main'].map((name) => ({
+    name,
+    commit: { sha: `${name}-tip` },
+  }));
+  for (const missing of [0, 1, 2]) {
+    const branches = refs.slice(0, refs.length - missing);
+    const heads = priorityBranchNames(branches, 'dev').map(
+      (name) => branches.find((ref) => ref.name === name)!.commit.sha,
+    );
+    const { lanes } = layout(
+      commits,
+      new Map([['topic', 0]]),
+      'dev-tip',
+      heads,
+    );
+    assert.equal(lanes.get('root'), 0);
+    for (const [index, sha] of heads.entries()) {
+      assert.equal(lanes.get(sha), index, sha);
+    }
+    assert.equal(lanes.get('dev-parent'), heads.indexOf('dev-tip'));
+    assert.ok(lanes.get('topic')! >= heads.length);
+  }
+});
 
 test('visible edge geometry preserves first-parent spines and secondary merge curves', () => {
   const positions = new Map([
