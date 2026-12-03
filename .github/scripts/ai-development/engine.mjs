@@ -682,7 +682,7 @@ export async function runPipeline({
       state.previewApprovedHead = state.head;
     if (state.previewApprovedHead !== state.head)
       throw new PreviewWait(
-        `PR Checks에서 프리뷰를 확인한 뒤 AI development를 수동 실행하고 preview_approved_head에 ${state.head}를 입력하세요.`,
+        `PR Checks에서 프리뷰를 확인한 뒤 AI 자동 개발을 수동 실행하고 preview_approved_head에 ${state.head}를 입력하세요.`,
       );
   }
 
@@ -1118,11 +1118,19 @@ export async function runPipeline({
   }
 }
 
-export async function reconcile(github, run, base) {
-  const match =
+export function matchDevelopmentRunTitle(title) {
+  return (
+    /^AI 자동 개발 · 이슈 #([1-9]\d*)(?: · 기준 복구 ([0-9a-f-]{36}))?$/.exec(
+      title,
+    ) ??
     /^AI development for Issue #([1-9]\d*)(?: · base recovery ([0-9a-f-]{36}))?$/.exec(
-      run.display_title,
-    );
+      title,
+    )
+  );
+}
+
+export async function reconcile(github, run, base) {
+  const match = matchDevelopmentRunTitle(run.display_title);
   if (!match || !run.id || !run.run_attempt) return;
   const issue = Number(match[1]);
   const record = await github.loadState(issue);

@@ -1627,7 +1627,7 @@ test('cleanup stops only the matching reserved recovery that failed before start
     runId: 101,
   });
   const reservedRun = {
-    display_title: `AI development for Issue #13 · base recovery ${reservation}`,
+    display_title: `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
     actor: { login: 'github-actions[bot]' },
     id: 102,
     run_attempt: 1,
@@ -1751,7 +1751,7 @@ test('cleanup only updates the exact interrupted attempt, and ai:stop halts work
   assert.equal(data.record.state.status, 'needs_human');
   data.record.state.status = 'reviewing';
   const event = {
-    display_title: 'AI development for Issue #13',
+    display_title: 'AI 자동 개발 · 이슈 #13',
     id: 100,
     run_attempt: 2,
     conclusion: 'cancelled',
@@ -1797,6 +1797,42 @@ test('every AI development job shares one queued concurrency group', () => {
   ]);
 });
 
+test('active development detects old and new run titles for the same issue', async () => {
+  const reservation = '12345678-1234-1234-1234-123456789abc';
+  let candidate = '';
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    async request(url) {
+      const path = new URL(url);
+      assert.match(
+        path.pathname,
+        /\/actions\/workflows\/ai-development\.yml\/runs$/,
+      );
+      return Response.json({
+        workflow_runs:
+          path.searchParams.get('status') === 'in_progress'
+            ? [{ display_title: candidate, id: 9, run_attempt: 1 }]
+            : [],
+      });
+    },
+  });
+  for (const title of [
+    'AI development for Issue #13',
+    `AI development for Issue #13 · base recovery ${reservation}`,
+    'AI 자동 개발 · 이슈 #13',
+    `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
+  ]) {
+    candidate = title;
+    assert.equal(await github.hasActiveDevelopment(13, 'dev', {}), true);
+    assert.equal(await github.hasActiveDevelopment(1, 'dev', {}), false);
+    assert.equal(
+      await github.hasActiveDevelopment(13, 'dev', { runId: 9, attempt: 1 }),
+      false,
+    );
+  }
+});
+
 test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   const cleanup = readFileSync(
     new URL('../workflows/ai-development-cleanup.yml', import.meta.url),
@@ -1812,7 +1848,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI development\]\n\s+branches: \[dev\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[dev\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);

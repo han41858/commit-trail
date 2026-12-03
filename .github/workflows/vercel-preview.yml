@@ -1,4 +1,5 @@
-name: Vercel Preview
+name: Vercel 프리뷰 배포
+run-name: "Vercel 프리뷰 배포 · ${{ inputs.pull && format('PR #{0}', inputs.pull) || github.event.workflow_run.head_branch }}"
 
 on:
   workflow_run:
@@ -16,6 +17,7 @@ permissions: {}
 
 jobs:
   identify:
+    name: 프리뷰 대상 확인
     if: >-
       github.ref == 'refs/heads/dev' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -47,6 +49,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   preview:
+    name: 현재 커밋의 프리뷰 검증
     needs: identify
     if: needs.identify.outputs.head != ''
     concurrency:
@@ -70,7 +73,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .nvmrc
-      - name: Verify the Vercel Git preview for the PR HEAD
+      - name: 현재 PR 커밋과 Vercel 프리뷰 대조
         run: node .github/scripts/vercel-preview.mjs
         env:
           GH_TOKEN: ${{ github.token }}

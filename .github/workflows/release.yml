@@ -1,4 +1,5 @@
-name: Production release recovery
+name: 프로덕션 릴리스 복구
+run-name: "${{ github.event_name == 'deployment_status' && '프로덕션 릴리스' || '프로덕션 릴리스 복구' }} · 배포 #${{ github.event.deployment.id || inputs.deployment_id }}"
 
 on:
   # Automatic deployment events enter through production-release.yml on main only.
@@ -21,7 +22,7 @@ permissions:
 
 jobs:
   inspect:
-    name: Verify production deployment
+    name: 프로덕션 배포 확인
     if: >-
       github.repository == 'han41858/commit-trail' &&
       ((github.event_name == 'deployment_status' &&
@@ -37,14 +38,14 @@ jobs:
       sha: ${{ steps.deployment.outputs.sha }}
       automation_sha: ${{ steps.automation.outputs.commit }}
     steps:
-      - name: Check out trusted automation
+      - name: 신뢰된 자동화 코드 체크아웃
         id: automation
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Verify deployment through GitHub
+      - name: GitHub 배포 기록 검증
         id: deployment
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
@@ -55,7 +56,7 @@ jobs:
             if (result.eligible) core.setOutput('sha', result.sha);
 
   release:
-    name: Create production release
+    name: 프로덕션 릴리스 생성
     needs: inspect
     if: needs.inspect.outputs.eligible == 'true'
     runs-on: ubuntu-latest
@@ -69,13 +70,13 @@ jobs:
       queue: max
       cancel-in-progress: false
     steps:
-      - name: Check out trusted automation
+      - name: 신뢰된 자동화 코드 체크아웃
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.inspect.outputs.automation_sha }}
           persist-credentials: false
 
-      - name: Create tag and GitHub Release
+      - name: 태그 및 GitHub Release 게시
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |

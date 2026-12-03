@@ -101,7 +101,7 @@ export async function deployPreview({
         throw new Error('현재 PR 커밋의 Vercel 빌드가 실패했습니다.');
       await github.notice(
         state.pull,
-        `커밋 ${state.head}의 [Vercel 프리뷰](${deployment.url})가 준비됐습니다. AI PR은 확인 후 AI development의 preview_approved_head에 이 SHA를 입력해 주세요.`,
+        `커밋 ${state.head}의 [Vercel 프리뷰](${deployment.url})가 준비됐습니다. AI PR은 확인 후 AI 자동 개발의 preview_approved_head에 이 SHA를 입력해 주세요.`,
         `vercel-preview-${state.head}`,
       );
       return;
