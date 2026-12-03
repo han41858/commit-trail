@@ -375,12 +375,17 @@
   margin: 18px 0 6px;
   color: var(--muted);
 }
+.monitor-setup-body[data-reordering='true'] {
+  overflow-anchor: none;
+  cursor: grabbing;
+}
 .monitor-selected {
+  position: relative;
   list-style: none;
   padding: 0;
   margin: 16px 0;
 }
-.monitor-selected li {
+.monitor-selected-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -388,12 +393,15 @@
   border-bottom: 1px solid var(--border);
   min-width: 0;
 }
-.monitor-selected li > span {
+.monitor-selected-name {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.monitor-selected button {
+.monitor-selected-row button,
+.monitor-selected-preview-action {
   flex-shrink: 0;
   width: 44px;
   height: 44px;
@@ -402,23 +410,38 @@
   font-size: 18px;
   padding: 0;
 }
-.monitor-selected li > span {
-  flex: 1;
-  min-width: 0;
-}
-.monitor-selected .monitor-drag {
+.monitor-selected-row .monitor-drag {
   display: grid;
   place-items: center;
   touch-action: none;
   cursor: grab;
   color: var(--muted);
 }
-.monitor-selected li[data-dragging='true'] {
+.monitor-selected-row[data-dragging='true'] {
+  border-bottom-color: transparent;
+  outline: 1px dashed var(--muted);
+  outline-offset: -1px;
+}
+.monitor-selected-row[data-dragging='true'] > * {
+  opacity: 0;
+  pointer-events: none;
+}
+.monitor-selected-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1;
   background: var(--bg);
+  box-shadow: 0 4px 14px #0003;
+  pointer-events: none;
   user-select: none;
 }
-.monitor-selected li[data-dragging='true'] .monitor-drag {
-  cursor: grabbing;
+.monitor-selected-preview:empty {
+  display: none;
+}
+.monitor-selected-preview-action {
+  display: grid;
+  place-items: center;
 }
 .monitor-order-status {
   position: absolute;
