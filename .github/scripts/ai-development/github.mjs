@@ -176,9 +176,8 @@ export function createGitHub({
 
   function pullBody(state) {
     return [
-      '## 변경 배경',
       `Closes #${state.issue} · 개발 담당 ${agents[state.developer].name}`,
-      '## 변경 내용',
+      '## 변경 사항',
       plain(state.summary),
       '## 검증',
       '격리 환경에서 변경 범위에 필요한 검사를 통과했습니다. 문서만 변경하면 포맷을 검사하며, 그 외에는 테스트와 빌드도 실행합니다. 교차 리뷰와 필수 GitHub CI 결과는 후속 기록을 확인하세요.',
