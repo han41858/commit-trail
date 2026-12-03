@@ -25,7 +25,7 @@ export function layout(
   commits: Commit[],
   previous = new Map<string, number>(),
   baseHead?: string,
-  defaultHead?: string,
+  priorityHeads: readonly string[] = [],
 ) {
   const map = new Map(commits.map((c) => [c.sha, c]));
   const children = new Map<string, number>();
@@ -98,13 +98,22 @@ export function layout(
     }
     return path;
   };
-  // Layout priority is independent of the selected spine used by the view.
+  // The selected spine drives view behavior; higher-priority refs own shared lanes.
   const spine = firstParentSpine(baseHead);
-  const trunk =
-    defaultHead && defaultHead !== baseHead && map.has(defaultHead)
-      ? firstParentSpine(defaultHead)
-      : spine;
-  const minimum = trunk.size ? 1 : 0;
+  const reserved = new Map<string, number>();
+  let minimum = 0;
+  for (const head of priorityHeads) {
+    if (!map.has(head) || reserved.has(head)) continue;
+    for (const sha of firstParentSpine(head)) {
+      if (reserved.has(sha)) break;
+      reserved.set(sha, minimum);
+    }
+    minimum++;
+  }
+  if (!minimum && spine.size) {
+    for (const sha of spine) reserved.set(sha, 0);
+    minimum = 1;
+  }
   const lanes = new Map<string, number>();
   const active: (string | null)[] = Array(minimum).fill(null);
   const free = () => {
@@ -114,10 +123,10 @@ export function layout(
     return slot < 0 ? active.length : slot;
   };
   for (const c of ordered) {
-    const onTrunk = trunk.has(c.sha);
+    const fixedLane = reserved.get(c.sha);
     const onSpine = spine.has(c.sha);
-    let lane = onTrunk ? 0 : active.indexOf(c.sha);
-    if (lane < minimum && !onTrunk) {
+    let lane = fixedLane ?? active.indexOf(c.sha);
+    if (fixedLane === undefined && lane < minimum) {
       const preferred = previous.get(c.sha);
       lane =
         preferred !== undefined && preferred >= minimum && !active[preferred]
@@ -127,15 +136,14 @@ export function layout(
     lanes.set(c.sha, lane);
     active[lane] = null;
     c.parents.forEach((p, i) => {
-      // The trunk already has lane 0. Only the selected spine's own first
-      // parents can reserve its side lane, so forks and merges cannot take it.
+      // Only the selected spine's own first-parent edges can reserve its side lane.
       if (
-        trunk.has(p.sha) ||
+        reserved.has(p.sha) ||
         (spine.has(p.sha) && (i !== 0 || !onSpine)) ||
         active.includes(p.sha)
       )
         return;
-      const slot = i === 0 && !onTrunk ? lane : free();
+      const slot = i === 0 && fixedLane === undefined ? lane : free();
       active[slot] = p.sha;
     });
   }

@@ -1,3 +1,4 @@
+import { priorityBranchNames } from '../repository/recommendations';
 import { layout, type Branch, type Commit } from '../shared/model';
 import { compare, graphPaths, type GraphPaths } from './graphPaths';
 import { GRAPH_COLOR_COUNT } from './graphPalette';
@@ -31,15 +32,14 @@ export function graphColors(
   );
   const paths = graphPaths(ordered, branches, baseHead, defaultBranch);
   // Keep the color owner's precedence independent of the selected view.
-  const primary = branches.find(({ name }) => name === defaultBranch);
-  const secondary =
-    branches.find(({ name }) => name === 'main') ??
-    branches.find(({ name }) => name === 'master');
-  const colorHead = (primary ?? secondary)?.commit.sha;
+  const priorities = priorityBranchNames(branches, defaultBranch ?? '');
+  const ranks = new Map(priorities.map((name, index) => [name, index]));
+  const [primary, secondary] = priorities;
+  const colorHead = branches.find(({ name }) => name === primary)?.commit.sha;
   const colorPaths =
-    colorHead === baseHead && secondary?.name === defaultBranch
+    colorHead === baseHead && secondary === defaultBranch
       ? paths
-      : graphPaths(ordered, branches, colorHead, secondary?.name);
+      : graphPaths(ordered, branches, colorHead, secondary);
 
   const repo = repository.toLowerCase();
   const branchColors = new Map(
@@ -50,8 +50,7 @@ export function graphColors(
   );
   const refs = [...branches].sort(
     (a, b) =>
-      Number(b === primary) - Number(a === primary) ||
-      Number(b === secondary) - Number(a === secondary) ||
+      (ranks.get(a.name) ?? ranks.size) - (ranks.get(b.name) ?? ranks.size) ||
       (priority.get(a.commit.sha) ?? priority.size) -
         (priority.get(b.commit.sha) ?? priority.size) ||
       compare(a.name, b.name),
