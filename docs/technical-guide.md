@@ -382,7 +382,9 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 다른 Environment가 명시적인 `dev` 또는 `main` 브랜치로만 제한되는지 확인한다. 비어 있는 Preview·Production
 Environment에는 브랜치 제한이 필요하지 않다. 검사는 개인 소유 저장소만 지원하며 조직 Secret 상속은 별도 검토가
 필요하다. 권한 부족·안전하지 않은 정책·불완전한 메타데이터는 게시 전에 `needs_human`으로 처리한다. 워크플로
-커밋 권한 오류는 필요한 Workflows 권한을 안내한다.
+커밋 권한 오류는 필요한 Workflows 권한을 안내한다. 격리 메타데이터 조회 오류는 실패한 저장소 API 경로와 HTTP 상태를
+상태 댓글에 기록한다. 401이면 게시 토큰의 만료·폐기 여부를, 403/404이면 토큰이 해당 저장소와 권한을 갖는지 확인한다.
+교체가 필요하면 새 토큰을 `ai-development`의 `AI_AUTOMATION_TOKEN`에 등록하고 기존 Issue 번호로 재개한다.
 
 #### 실행 격리와 게시 전 검증
 
