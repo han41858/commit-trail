@@ -13,6 +13,46 @@ const c = (sha: string, ...parents: string[]): Commit => ({
 const ref = (name: string, sha: string): Branch => ({ name, commit: { sha } });
 const refs = [ref('main', 'm'), ref('feature', 'f')];
 
+test('fixed colors follow exact branch roles across repositories', () => {
+  // Named branches outside the fixed roles retain their pre-change indices.
+  const repositories = [
+    {
+      repository: 'Team/One',
+      defaultName: 'trunk',
+      hashed: { trunk: 3, 'topic-1': 0, Main: 2, Master: 1 },
+    },
+    {
+      repository: 'Team/Two',
+      defaultName: 'stable',
+      hashed: { stable: 6, 'topic-1': 6, Main: 0, Master: 3 },
+    },
+  ];
+  for (const { repository, defaultName, hashed } of repositories) {
+    const names = ['main', 'master', ...Object.keys(hashed)];
+    const branches = names.map((name) => ref(name, name));
+    for (const defaultBranch of [defaultName, 'main', 'master', undefined]) {
+      const colors = graphColors(
+        [],
+        branches,
+        'topic-1',
+        undefined,
+        defaultBranch,
+        repository,
+      );
+      assert.deepEqual(
+        Object.fromEntries(colors.branches),
+        {
+          ...hashed,
+          main: 0,
+          master: 1,
+          ...(defaultBranch === defaultName ? { [defaultName]: 2 } : {}),
+        },
+        `${repository}, default: ${defaultBranch}`,
+      );
+    }
+  }
+});
+
 test('side paths and their merge connectors keep one color until joining the base', () => {
   const commits = [
     c('m', 'b', 'f'),
@@ -84,53 +124,51 @@ test('a late reference inside anonymous merged history is an alias of that path'
 });
 
 test('branch badges and exclusive paths retain their colors across base changes and pagination', () => {
-  const repository = 'han41858/money-flow';
-  const branches = [ref('main', 'm'), ref('dev', 'd')];
-  const first = [c('d', 'older-dev'), c('m', 'older-main')];
+  const branches = [
+    ref('main', 'm'),
+    ref('master', 'legacy'),
+    ref('trunk', 'd'),
+    ref('topic-1', 'w'),
+  ];
+  const first = [
+    c('m', 'm-old', 'legacy', 'd', 'w'),
+    c('legacy', 'legacy-old'),
+    c('d', 'd-old'),
+    c('w', 'w-old'),
+  ];
   const full = [
     ...first,
-    c('older-dev', 'root'),
-    c('older-main', 'root'),
+    ...branches.map(({ commit: { sha } }) => c(`${sha}-old`, 'root')),
     c('root', 'ancestor'),
     c('ancestor'),
   ];
-  const before = graphColors(
-    first,
-    branches,
-    'main',
-    undefined,
-    'dev',
-    repository,
-  );
-  const dev = before.branches.get('dev');
-  for (const base of ['main', 'dev']) {
+  const colorize = (history: Commit[], base: string) =>
+    graphColors(history, branches, base, undefined, 'trunk', 'Team/One');
+  const before = colorize(first, 'main');
+
+  for (const { name: base } of branches) {
     for (const history of [first, full]) {
-      const colors = graphColors(
-        history,
-        branches,
-        base,
-        undefined,
-        'dev',
-        repository,
-      );
+      const colors = colorize(history, base);
       assert.deepEqual(colors.branches, before.branches);
-      assert.equal(colors.nodes.get('d'), dev);
-      assert.equal(colors.nodes.get('older-dev'), dev);
-      assert.equal(colors.edges.get('d:older-dev'), dev);
+      for (const {
+        name,
+        commit: { sha },
+      } of branches) {
+        const color = before.branches.get(name);
+        assert.equal(colors.nodes.get(sha), color);
+        assert.equal(colors.nodes.get(`${sha}-old`), color);
+        assert.equal(colors.edges.get(`${sha}:${sha}-old`), color);
+        if (sha !== 'm') assert.equal(colors.edges.get(`m:${sha}`), color);
+        if (history === full)
+          assert.equal(colors.edges.get(`${sha}-old:root`), color);
+      }
+      if (history === full) {
+        const main = before.branches.get('main');
+        assert.equal(colors.nodes.get('root'), main);
+        assert.equal(colors.edges.get('root:ancestor'), main);
+      }
     }
   }
-  const after = graphColors(
-    full,
-    branches,
-    'dev',
-    undefined,
-    'dev',
-    repository,
-  );
-  const main = before.branches.get('main');
-  assert.equal(after.nodes.get('root'), main);
-  assert.equal(after.edges.get('root:ancestor'), main);
-  assert.equal(after.edges.get('older-dev:root'), dev);
 });
 
 test('same-head aliases keep individual badge colors over one shared path', () => {
