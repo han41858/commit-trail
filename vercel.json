@@ -5,13 +5,6 @@
   "installCommand": "npm ci --no-audit --no-fund",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "dev": true,
-      "main": true
-    }
-  },
   "headers": [
     {
       "source": "/(.*)",
