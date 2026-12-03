@@ -8,7 +8,6 @@ import {
   pullMarker,
   pipelineExitCode,
   wakeDependents,
-  wakeDependentsAfterPush,
 } from './ai-development/engine.mjs';
 import { createGitHub, checkRequiredCI } from './ai-development/github.mjs';
 import {
@@ -2796,100 +2795,4 @@ test('a merged PR whose issue could not be closed retries only issue closure', a
   assert.equal((await run({ resume: true, runId: 101 })).status, 'merged');
   assert.equal(data.issue.state_reason, 'completed');
   assert.equal(data.mergeRequests.length, 1);
-});
-
-test('merged PR lookup accepts only this repository dev merge commit and retries a late link', async () => {
-  const sha = 'a'.repeat(40);
-  const calls = [];
-  const slept = [];
-  const responses = [
-    [],
-    [
-      {
-        number: 41,
-        merged_at: 'now',
-        merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'Owner/Repo' } },
-      },
-      {
-        number: 42,
-        merged_at: null,
-        merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
-      },
-      {
-        number: 43,
-        merged_at: 'now',
-        merge_commit_sha: 'b'.repeat(40),
-        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
-      },
-      {
-        number: 44,
-        merged_at: 'now',
-        merge_commit_sha: sha,
-        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
-      },
-      {
-        number: 45,
-        merged_at: 'now',
-        merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'fork/repo' } },
-      },
-    ],
-  ];
-  const github = createGitHub({
-    repository: 'owner/repo',
-    token: 'workflow-token',
-    sleep: async (ms) => slept.push(ms),
-    async request(url, init) {
-      calls.push(`${init.method} ${new URL(url).pathname}`);
-      return Response.json(responses.shift());
-    },
-  });
-  assert.deepEqual(await github.mergedPulls(sha, 'dev'), [41]);
-  assert.deepEqual(calls, [
-    `GET /repos/owner/repo/commits/${sha}/pulls`,
-    `GET /repos/owner/repo/commits/${sha}/pulls`,
-  ]);
-  assert.deepEqual(slept, [3000]);
-});
-
-test('a dev push wakes dependents for each merged PR commit and ignores other pushes', async () => {
-  const first = 'a'.repeat(40);
-  const second = 'b'.repeat(40);
-  const woken = [];
-  const github = {
-    async mergedPulls(sha, base) {
-      assert.equal(base, 'dev');
-      return sha === first ? [51] : sha === second ? [52] : [];
-    },
-    async closingIssues(number, sha, base) {
-      woken.push({ number, sha, base });
-      return [];
-    },
-  };
-  await wakeDependentsAfterPush(
-    github,
-    { ref: 'refs/heads/main', after: first, commits: [{ id: first }] },
-    'dev',
-  );
-  await wakeDependentsAfterPush(
-    github,
-    { ref: 'refs/heads/dev', deleted: true, after: first, commits: [] },
-    'dev',
-  );
-  assert.deepEqual(woken, []);
-  await wakeDependentsAfterPush(
-    github,
-    {
-      ref: 'refs/heads/dev',
-      after: second,
-      commits: [{ id: first }, { id: 'not-a-sha' }, { id: second }],
-    },
-    'dev',
-  );
-  assert.deepEqual(woken, [
-    { number: 51, sha: first, base: 'dev' },
-    { number: 52, sha: second, base: 'dev' },
-  ]);
 });

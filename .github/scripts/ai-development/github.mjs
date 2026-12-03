@@ -363,26 +363,6 @@ export function createGitHub({
       }
       return false;
     },
-    // A merge commit may be linked to its PR shortly after the push arrives.
-    async mergedPulls(sha, base, attempts = 3) {
-      for (let attempt = 1; ; attempt++) {
-        const pulls = await api(`/commits/${sha}/pulls?per_page=100`);
-        const merged = pulls
-          .filter(
-            (pr) =>
-              Number.isSafeInteger(pr?.number) &&
-              pr.number > 0 &&
-              pr.merged_at &&
-              pr.merge_commit_sha === sha &&
-              pr.base?.ref === base &&
-              pr.base.repo?.full_name?.toLowerCase() ===
-                repository.toLowerCase(),
-          )
-          .map(({ number }) => number);
-        if (merged.length || attempt >= attempts) return merged;
-        await sleep(3000);
-      }
-    },
     async previewDeployments(head) {
       const deployments = [];
       for (let page = 1; ; page++) {

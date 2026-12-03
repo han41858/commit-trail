@@ -9,7 +9,7 @@ import {
   pipelineExitCode,
   reconcile,
   runPipeline,
-  wakeDependentsAfterPush,
+  wakeDependents,
 } from './engine.mjs';
 
 const system = `사용자가 승인한 소프트웨어 개발 작업을 수행합니다.
@@ -173,13 +173,28 @@ async function main() {
     publishingToken: env.AI_AUTOMATION_TOKEN,
   });
   if (process.argv[2] === '--wake-dependents') {
+    // GitHub blocks pull_request_target in public repositories by default.
+    // Only same-repository PRs get the write token this follow-up needs.
+    const pr = event.pull_request;
     if (
-      env.GITHUB_EVENT_NAME === 'push' &&
-      env.GITHUB_REF === `refs/heads/${config.base}` &&
+      env.GITHUB_EVENT_NAME === 'pull_request' &&
+      env.GITHUB_REF === `refs/pull/${pr?.number}/merge` &&
+      event.action === 'closed' &&
       event.repository?.full_name === repository &&
-      event.repository.default_branch === config.base
+      event.repository.default_branch === config.base &&
+      pr?.merged === true &&
+      pr.base?.ref === config.base &&
+      pr.base.repo?.full_name === repository &&
+      pr.head?.repo?.full_name === repository &&
+      Number.isSafeInteger(pr.number) &&
+      pr.number > 0 &&
+      /^[a-f0-9]{40}$/.test(pr.merge_commit_sha || '')
     )
-      await wakeDependentsAfterPush(github, event, config.base);
+      await wakeDependents(
+        github,
+        { number: pr.number, sha: pr.merge_commit_sha },
+        config.base,
+      );
     return;
   }
   if (process.argv[2] === '--reconcile') {
