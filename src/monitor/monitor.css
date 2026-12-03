@@ -362,6 +362,9 @@
   scroll-padding: 4px;
   overscroll-behavior: contain;
 }
+.monitor-setup-body:has(.monitor-selected li[data-dragging='true']) {
+  overflow-anchor: none;
+}
 .monitor-setup-body > p:first-child {
   margin-top: 0;
 }
@@ -376,6 +379,7 @@
   color: var(--muted);
 }
 .monitor-selected {
+  position: relative;
   list-style: none;
   padding: 0;
   margin: 16px 0;
@@ -414,6 +418,8 @@
   color: var(--muted);
 }
 .monitor-selected li[data-dragging='true'] {
+  position: relative;
+  z-index: 1;
   background: var(--bg);
   user-select: none;
 }

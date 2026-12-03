@@ -6,6 +6,11 @@ import {
   useSyncExternalStore,
   type PointerEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  MonitorSetupMotion,
+  monitorSetupDropIndex,
+} from './monitorSetupMotion';
 import {
   MONITOR_LIMIT,
   monitorRepository,
@@ -57,6 +62,10 @@ export function MonitorSetup({
   const copySequence = useRef(0);
   const [dragging, setDragging] = useState(''),
     [orderStatus, setOrderStatus] = useState('');
+  const [rowMotion] = useState(() => new MonitorSetupMotion());
+  const [motionPreference] = useState(() =>
+    window.matchMedia('(prefers-reduced-motion: reduce)'),
+  );
   const dialog = useRef<HTMLElement>(null),
     addArea = useRef<HTMLDivElement>(null),
     scrollArea = useRef<HTMLDivElement>(null),
@@ -81,6 +90,16 @@ export function MonitorSetup({
   useEffect(() => {
     dialog.current?.focus();
   }, []);
+  useEffect(() => {
+    const onMotionChange = () => {
+      if (motionPreference.matches) rowMotion.cancel();
+    };
+    motionPreference.addEventListener('change', onMotionChange);
+    return () => {
+      motionPreference.removeEventListener('change', onMotionChange);
+      rowMotion.cancel();
+    };
+  }, [motionPreference, rowMotion]);
   useEffect(
     () => () => {
       copySequence.current++;
@@ -97,6 +116,7 @@ export function MonitorSetup({
     setCopyStatus('idle');
   }
   function addRepositories(repositories: readonly string[]) {
+    rowMotion.cancel();
     setSelected((names) =>
       normalizeMonitorRepositories([...names, ...repositories]),
     );
@@ -138,10 +158,6 @@ export function MonitorSetup({
     } catch {
       if (sequence === copySequence.current) setCopyStatus('failed');
     }
-  }
-  function move(repository: string, index: number) {
-    setSelected((names) => moveMonitorRepository(names, repository, index));
-    resetCopy();
   }
   function finishDrag(event: PointerEvent<HTMLOListElement>) {
     const current = drag.current;
@@ -213,26 +229,32 @@ export function MonitorSetup({
             ref={list}
             aria-label="Selected repositories"
             onPointerMove={(event) => {
-              const current = drag.current;
-              if (
-                !current ||
-                current.pointerId !== event.pointerId ||
-                !list.current
-              )
+              const current = drag.current,
+                element = list.current;
+              if (!current || current.pointerId !== event.pointerId || !element)
                 return;
-              const rows = [...list.current.children];
-              let target = 0,
-                distance = Infinity;
-              rows.forEach((row, index) => {
-                const rect = row.getBoundingClientRect(),
-                  next = Math.abs(event.clientY - (rect.top + rect.height / 2));
-                if (next < distance) {
-                  target = index;
-                  distance = next;
-                }
-              });
-              current.index = target;
-              move(current.repository, target);
+              const target = monitorSetupDropIndex(element, event.clientY);
+              if (target === undefined) return;
+              const next = moveMonitorRepository(
+                selected,
+                current.repository,
+                target,
+              );
+              if (next !== selected) {
+                const play = rowMotion.capture(
+                  element,
+                  selected.indexOf(current.repository),
+                  target,
+                  motionPreference.matches,
+                );
+                current.index = target;
+                // Commit the new slots before measuring them or handling another move.
+                flushSync(() => {
+                  setSelected(next);
+                  resetCopy();
+                });
+                play?.();
+              }
               const panel = scrollArea.current;
               if (panel) {
                 const rect = panel.getBoundingClientRect();
@@ -263,6 +285,7 @@ export function MonitorSetup({
                     )
                       return;
                     event.preventDefault();
+                    rowMotion.cancel(event.currentTarget.parentElement!);
                     event.currentTarget.focus({ preventScroll: true });
                     drag.current = {
                       repository,
@@ -284,7 +307,11 @@ export function MonitorSetup({
                         index + (event.key === 'ArrowDown' ? 1 : -1),
                       ),
                     );
-                    move(repository, target);
+                    rowMotion.cancel();
+                    setSelected((names) =>
+                      moveMonitorRepository(names, repository, target),
+                    );
+                    resetCopy();
                     setOrderStatus(
                       `${repository} moved to position ${target + 1} of ${selected.length}.`,
                     );
@@ -309,6 +336,7 @@ export function MonitorSetup({
                   type="button"
                   aria-label={`Remove ${repository} from monitor`}
                   onClick={() => {
+                    rowMotion.cancel();
                     setSelected((names) =>
                       names.filter((name) => name !== repository),
                     );
