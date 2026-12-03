@@ -322,8 +322,10 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 해결한 뒤 기존 번호로 [수동 재개](#중단과-수동-재개)한다. 교차 리뷰를 통과했더라도 병합 직전에 의존성을
 다시 확인한다.
 
-선행 PR이 `dev`에 머지되면 **AI development merge follow-up**이 GitHub에서 연결된 Issue와 실제 머지를
-확인한다. 사람이 정책 변경 PR을 머지한 경우 Issue 종료도 확인한다. 의존성 때문에 멈춘 열린 후속 Issue에 대해
+선행 PR이 `dev`에 머지되면 **AI development merge follow-up**이 `dev` push의 커밋에서 머지된 PR을 찾고,
+GitHub에서 연결된 Issue와 실제 머지를 확인한다. GitHub가 공개 저장소의 `pull_request_target`을 기본 정책으로
+차단하므로 이 이벤트를 사용하지 않는다. PR 없이 `dev`에 직접 push한 커밋은 처리 대상이 없다.
+사람이 정책 변경 PR을 머지한 경우 Issue 종료도 확인한다. 의존성 때문에 멈춘 열린 후속 Issue에 대해
 모든 선행 PR의 머지와 실행 라벨을 다시 확인한 뒤
 기존 큐에 재개를 예약한다. `ai:stop`을 붙인 Issue는 예약하지 않는다. 중복 이벤트는 저장된 예약을 재사용하며
 수동 재개가 먼저 시작되면 대기 중인 자동 예약은 실행하지 않는다.

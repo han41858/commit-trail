@@ -212,6 +212,20 @@ async function requireMergedDependencies(github, issueNumber, base) {
     );
 }
 
+// GitHub blocks pull_request_target in public repositories by default, so the
+// follow-up starts from the trusted push to the base branch and finds its PRs.
+export async function wakeDependentsAfterPush(github, event, base) {
+  if (event?.ref !== `refs/heads/${base}` || event.deleted === true) return;
+  const shas = new Set(
+    [...(event.commits ?? []).map((commit) => commit?.id), event.after].filter(
+      (sha) => /^[a-f0-9]{40}$/.test(sha || ''),
+    ),
+  );
+  for (const sha of shas)
+    for (const number of await github.mergedPulls(sha, base))
+      await wakeDependents(github, { number, sha }, base);
+}
+
 export async function wakeDependents(github, { number, sha }, base) {
   const closingIssues = await github.closingIssues(number, sha, base);
   const dependents = new Set();
