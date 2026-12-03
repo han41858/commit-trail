@@ -170,9 +170,13 @@ export function Graph({
   // Split columns use their measured width with the existing responsive rules.
   const narrow = containerResponsive ? view.width <= 800 : screenNarrow;
   const head = baseHead || branches.find((b) => b.name === branch)?.commit.sha;
+  const defaultHead =
+    branch === defaultBranch
+      ? head
+      : branches.find((b) => b.name === defaultBranch)?.commit.sha;
   const data = useMemo(
-    () => measuredLayout(commits, prior.current, head),
-    [commits, head],
+    () => measuredLayout(commits, prior.current, head, defaultHead),
+    [commits, head, defaultHead],
   );
   useEffect(() => {
     prior.current = data.lanes;
@@ -258,7 +262,6 @@ export function Graph({
         ordered,
         positions,
         data.spine,
-        origin,
         reverse,
         view.top,
         view.top + view.height,
@@ -284,7 +287,6 @@ export function Graph({
       ordered,
       positions,
       data.spine,
-      origin,
       reverse,
       view.top,
       view.height,

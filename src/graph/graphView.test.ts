@@ -8,13 +8,14 @@ import {
   visibleHistorySources,
   visibleGraphEdges,
   GRAPH_ORIGIN,
+  LANE_SPACING,
 } from './graphView';
 import type {
   CommitInfo,
   TagInfo,
   ReleaseInfo,
 } from '../shared/github/CommitInfo';
-import { layout, type Commit } from '../shared/model';
+import { layout, ROW, type Commit } from '../shared/model';
 
 const edgeCommit = (sha: string, ...parents: string[]): Commit => ({
   sha,
@@ -22,6 +23,118 @@ const edgeCommit = (sha: string, ...parents: string[]): Commit => ({
   commit: { message: sha, author: null, committer: null },
   html_url: '',
 });
+
+for (const fork of ['dev-tip', 'dev-parent']) {
+  test(`the repository default stays straight when work forks at ${fork}`, () => {
+    const refs = new Map([
+      ['dev', 'dev-tip'],
+      ['main', 'main-tip'],
+    ]);
+    const partial = [
+      edgeCommit('main-tip', 'main-parent', 'dev-tip'),
+      edgeCommit('main-parent', 'root'),
+      edgeCommit('dev-tip', 'dev-parent'),
+    ];
+    // The work commits are eligible before the default branch reaches the fork.
+    const discovered = [
+      edgeCommit('work-tip', 'work-parent'),
+      edgeCommit('work-parent', fork),
+      ...partial,
+    ];
+    const labeled = new Map(refs).set('topic/work', 'work-tip');
+    const complete = [
+      ...discovered,
+      edgeCommit('dev-parent', 'root'),
+      edgeCommit('root'),
+    ];
+
+    const draw = (
+      commits: Commit[],
+      references: ReadonlyMap<string, string>,
+      base: string,
+      previous = new Map<string, number>(),
+    ) => {
+      const { ordered, lanes, spine } = layout(
+        commits,
+        previous,
+        references.get(base),
+        references.get('dev'),
+      );
+      const positions = new Map(
+        ordered.map(({ sha }, row) => [
+          sha,
+          { x: GRAPH_ORIGIN + lanes.get(sha)! * LANE_SPACING, y: row * ROW },
+        ]),
+      );
+      const edges = visibleGraphEdges(ordered, positions, spine, false, 0, 400);
+      return {
+        lanes,
+        edge(id: string) {
+          const edge = edges.find((edge) => edge.id === id);
+          assert.ok(edge, id);
+          return {
+            columns: [edge.from.x, edge.to.x],
+            primary: edge.primary,
+            dashed: edge.dashed,
+          };
+        },
+      };
+    };
+
+    const before = draw(partial, refs, 'main');
+    const unnamed = draw(discovered, refs, 'main', before.lanes);
+    const named = draw(discovered, labeled, 'main', unnamed.lanes);
+    const paged = draw(complete, labeled, 'main', named.lanes);
+    const dev = draw(complete, labeled, 'dev', paged.lanes);
+    const main = draw(complete, labeled, 'main', dev.lanes);
+    const trunkEdge = 'dev-tip:dev-parent';
+    const forkEdge = `work-parent:${fork}`;
+    const trunkX = GRAPH_ORIGIN;
+    const workX = trunkX + LANE_SPACING;
+    const trunkColumns = [trunkX, trunkX];
+    const forkColumns = [workX, trunkX];
+
+    for (const snapshot of [before, unnamed, named]) {
+      assert.equal(snapshot.lanes.get('dev-tip'), 0);
+      assert.deepEqual(snapshot.edge(trunkEdge).columns, trunkColumns);
+      assert.equal(snapshot.edge(trunkEdge).dashed, true);
+    }
+    assert.deepEqual(unnamed.edge(forkEdge), named.edge(forkEdge));
+    assert.deepEqual(named.edge(forkEdge), {
+      columns: fork === 'dev-tip' ? forkColumns : [workX, workX],
+      primary: false,
+      dashed: fork !== 'dev-tip',
+    });
+
+    for (const snapshot of [paged, dev, main]) {
+      for (const sha of ['dev-tip', 'dev-parent', 'root'])
+        assert.equal(snapshot.lanes.get(sha), 0, sha);
+      assert.deepEqual(snapshot.edge(trunkEdge).columns, trunkColumns);
+      assert.deepEqual(snapshot.edge('dev-parent:root').columns, trunkColumns);
+      assert.deepEqual(snapshot.edge('work-tip:work-parent').columns, [
+        workX,
+        workX,
+      ]);
+      assert.deepEqual(snapshot.edge(forkEdge), {
+        columns: forkColumns,
+        primary: false,
+        dashed: false,
+      });
+    }
+    assert.equal(dev.edge(trunkEdge).primary, true);
+    assert.equal(main.edge(trunkEdge).primary, false);
+    const mainLine = main.edge('main-tip:main-parent');
+    const mainX = mainLine.columns[0];
+    assert.notEqual(mainX, trunkX);
+    assert.deepEqual(mainLine.columns, [mainX, mainX]);
+    assert.equal(mainLine.primary, true);
+    assert.deepEqual(main.edge('main-tip:dev-tip'), {
+      columns: [mainX, trunkX],
+      primary: false,
+      dashed: false,
+    });
+  });
+}
 
 test('visible edge geometry preserves first-parent spines and secondary merge curves', () => {
   const positions = new Map([
@@ -33,7 +146,6 @@ test('visible edge geometry preserves first-parent spines and secondary merge cu
     [edgeCommit('merge', 'base', 'work')],
     positions,
     new Set(['merge']),
-    48,
     false,
     0,
     200,
@@ -73,7 +185,6 @@ test('edge visibility includes crossing segments with both endpoints outside the
     commits,
     positions,
     new Set(),
-    48,
     false,
     200,
     400,
@@ -91,7 +202,6 @@ test('unloaded parents keep the same half-row dashed stub in both directions', (
       [edgeCommit('tip', 'missing', 'other')],
       positions,
       new Set(['tip']),
-      48,
       reverse,
       0,
       200,
@@ -99,7 +209,7 @@ test('unloaded parents keep the same half-row dashed stub in both directions', (
     assert.deepEqual(
       edges.map((edge) => edge.to),
       [
-        { x: 48, y: 100 + (reverse ? -15.5 : 15.5) },
+        { x: 82, y: 100 + (reverse ? -15.5 : 15.5) },
         { x: 82, y: 100 + (reverse ? -15.5 : 15.5) },
       ],
     );
@@ -113,7 +223,6 @@ test('edges without a source position are ignored rather than inferred from geom
       [edgeCommit('missing', 'parent')],
       new Map(),
       new Set(),
-      48,
       false,
       0,
       200,
