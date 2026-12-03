@@ -187,14 +187,19 @@ GitHub API 한도에 좌우된다.
 ### Git 연동
 
 Vercel 프로젝트 `commit-trail`을 `han41858/commit-trail`과 연결하고 Production Branch는 **main**, GitHub 기본
-브랜치는 **dev**로 유지한다. `vercel.json`의 `git.deploymentEnabled`는 `main`과 `dev`만 Git 자동 배포 대상으로 둔다.
+브랜치는 **dev**로 유지한다. 작업 브랜치에도 Vercel Git 연동 프리뷰를 허용한다.
 Vercel Preview도 켜 둔다(`previewDeploymentsDisabled: false`). `gitProviderOptions.createDeployments`는
 GitHub 배포 기록을 제어하며 Vercel 빌드 스위치와는 다르다.
+
+기존 프로젝트를 점검했을 때 Preview 환경 변수는 없었고, Vercel Authentication은 커스텀 도메인을 제외한
+배포에 적용되어 있었다. 작업 브랜치의 코드는 CI·교차 리뷰 전에 Vercel이 빌드하므로 Preview 환경에 빌드 중
+노출될 수 있는 비밀 값을 추가하기 전에 이 정책을 재검토한다. 포크 배포 정책과 빌드 쿼터는 이 점검에서 확인하지
+못했다. 작업 브랜치 푸시마다 빌드될 수 있으므로 사용량 및 대기열은 Vercel에서 확인한다.
 
 기능·수정·문서·설정 작업은 최신 `dev`에서 분기하고 `dev` 대상 PR로 먼저 반영한다. `dev`는 통합 Preview,
 `main`은 Production을 배포한다. 확인된 빌드 비대상 문서만 변경한 경우에는 아래 규칙으로 자동 빌드를 취소한다.
 
-자동 배포는 Vercel Git Integration이 처리한다. 요청형 PR 프리뷰는 필수 CI를 통과한 뒤 배포한다.
+Vercel Git Integration은 작업 브랜치에 푸시하면 프리뷰를 빌드한다. `preview` 라벨은 자동 개발의 확인 대상을 정하며 Vercel 빌드 시작을 제어하지 않는다.
 `main` PR의 필수 검사는 머지를 제어할 뿐, 머지 후 검사까지 Production 도메인 반영을 보류하려면 별도의
 Vercel Deployment Checks가 필요하다.
 
@@ -204,20 +209,25 @@ Vercel Deployment Checks가 필요하다.
 AI 작업은 실행 라벨보다 먼저 붙인다. PR은 GitHub가 닫힐 이슈로 인식하는 방식으로 연결한다(예: `Closes #123`).
 문서·CI·자동화 변경은 기본적으로 라벨 없이 검증한다.
 
-**Vercel Preview**는 같은 저장소에서 `dev`를 대상으로 열려 있는 PR의 **Test and build**가 통과하면, 연결된 열린
-Issue의 라벨과 현재 HEAD를 확인하고 해당 SHA만 프리뷰로 요청한다. 같은 PR·SHA의 기존 배포를 재사용한다.
-라벨을 CI 이후에 붙였거나 프리뷰 상태 확인을 다시 하려면, Actions에서 **Vercel Preview → Run workflow**의
-`dev`와 PR 번호를 선택한다. 요청 결과가 불확실하면 워크플로가 Vercel에서 같은 프로젝트·SHA의 예약을 찾는다.
-배포가 없거나 기존 빌드가 실패한 경우 Vercel에서 확인한 뒤 수동 실행의 `retry`를 선택한다. 이미 배포를 만들었다면
-같은 SHA의 배포 ID를 `deployment`에 입력한다. 완료된 프리뷰는 PR 댓글과 검사에서 확인할 수 있다.
+**Vercel Preview** 검사는 같은 저장소에서 `dev`를 대상으로 열려 있는 PR의 **Test and build**가 통과하면 실행한다.
+GitHub에 기록된 Vercel 봇의 `Preview` 배포 SHA를 PR의 현재 HEAD와 대조하고, Vercel 봇의 최신 성공 상태 및
+Commit Trail 프로젝트의 프리뷰 URL을 확인한다. GitHub Actions 기본 토큰의 배포 읽기 권한을 사용한다.
+Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.createDeployments: enabled`).
+
+Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실패를 표시한다. 제한 시간까지 유효한 배포 상태를
+확인하지 못하면 PR 검사에서 조치가 필요하다고 표시한다. 서로 다른 HEAD의 확인 작업은 독립적으로 실행된다.
+
+배포가 늦어 검사 시간이 끝났다면 Vercel에서 해당 커밋의 프리뷰 상태를 확인한 뒤 **Vercel Preview → Run workflow**에서
+`dev`와 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `dev`를
+작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
 
 PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
 **AI development → Run workflow**에서 `dev`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
 자동 머지를 재개한다. 커밋이 바뀌면 프리뷰와 확인을 다시 거친다.
 
-활성화 전에 GitHub의 `vercel-preview` Environment를 만들고 배포 허용 브랜치를 `dev`로 제한한다. 이
-Environment에 `VERCEL_TOKEN` Secret과 `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` 변수를 설정한다. 토큰은 해당
-프로젝트의 Preview용 Vercel API 요청에 쓰며 후보 PR 코드는 토큰을 가진 GitHub 작업에서 실행하지 않는다.
+이 방식으로 전환한 뒤 이전 워크플로에서만 쓰던 `vercel-preview` Environment 설정을 정리할 수 있다. 다른
+워크플로가 참조하지 않는지 확인한 후 `VERCEL_TOKEN` Secret과 `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`
+변수를 삭제하고, 이 용도로만 발급한 Vercel 토큰을 폐기한다.
 
 ### CI 이벤트 처리
 

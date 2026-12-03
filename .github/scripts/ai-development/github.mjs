@@ -363,6 +363,20 @@ export function createGitHub({
       }
       return false;
     },
+    async previewDeployments(head) {
+      const deployments = [];
+      for (let page = 1; ; page++) {
+        const entries = await api(
+          `/deployments?sha=${encodeURIComponent(head)}&environment=Preview&per_page=100&page=${page}`,
+        );
+        deployments.push(...entries);
+        if (entries.length < 100) return deployments;
+      }
+    },
+    async latestDeploymentStatus(id) {
+      const [status] = await api(`/deployments/${id}/statuses?per_page=1`);
+      return status;
+    },
     async previewCheck({ pull, head }) {
       for (let page = 1; ; page++) {
         const { check_runs: checks } = await api(
