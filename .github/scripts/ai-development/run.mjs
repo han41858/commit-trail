@@ -9,7 +9,7 @@ import {
   pipelineExitCode,
   reconcile,
   runPipeline,
-  wakeDependents,
+  wakeDependentsAfterPush,
 } from './engine.mjs';
 
 const system = `사용자가 승인한 소프트웨어 개발 작업을 수행합니다.
@@ -173,25 +173,15 @@ async function main() {
     publishingToken: env.AI_AUTOMATION_TOKEN,
   });
   if (process.argv[2] === '--wake-dependents') {
-    const pr = event.pull_request;
     if (
-      env.GITHUB_EVENT_NAME === 'pull_request_target' &&
+      env.GITHUB_EVENT_NAME === 'push' &&
       env.GITHUB_REF === `refs/heads/${config.base}` &&
-      event.action === 'closed' &&
+      /^[a-f0-9]{40}$/.test(env.GITHUB_SHA || '') &&
+      env.GITHUB_SHA === event.after &&
       event.repository?.full_name === repository &&
-      event.repository.default_branch === config.base &&
-      pr?.merged === true &&
-      pr.base?.ref === config.base &&
-      pr.base.repo?.full_name === repository &&
-      Number.isSafeInteger(pr.number) &&
-      pr.number > 0 &&
-      /^[a-f0-9]{40}$/.test(pr.merge_commit_sha || '')
+      event.repository.default_branch === config.base
     )
-      await wakeDependents(
-        github,
-        { number: pr.number, sha: pr.merge_commit_sha },
-        config.base,
-      );
+      await wakeDependentsAfterPush(github, event, config.base);
     return;
   }
   if (process.argv[2] === '--reconcile') {
