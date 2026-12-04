@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { config } from './config.mjs';
+import { automationBase, config as defaults } from './config.mjs';
 import { createGitHub, checkRequiredCI } from './github.mjs';
 import { createModels } from './models.mjs';
 import { createWorkspace, EditConflict, resolveEdits } from './workspace.mjs';
@@ -168,19 +168,27 @@ async function main() {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '') || !env.GH_TOKEN)
     throw new Error('워크플로 저장소 또는 GitHub 인증을 확인할 수 없습니다.');
+  if (event.repository?.full_name !== repository) return;
+  const metadata = createGitHub({ repository, token: env.GH_TOKEN });
+  const base = automationBase(
+    event.repository.default_branch ||
+      (await metadata.repositoryDefaultBranch()),
+  );
+  if (env.GITHUB_REF !== `refs/heads/${base}`) return;
+  const config = { ...defaults, base };
   const github = createGitHub({
     repository,
     token: env.GH_TOKEN,
     publishingToken: env.AI_AUTOMATION_TOKEN,
+    expectedDefaultBranch: base,
   });
+  await github.assertDefaultBranch();
   if (process.argv[2] === '--wake-dependents') {
     if (
       env.GITHUB_EVENT_NAME === 'push' &&
-      env.GITHUB_REF === `refs/heads/${config.base}` &&
       /^[a-f0-9]{40}$/.test(env.GITHUB_SHA || '') &&
       env.GITHUB_SHA === event.after &&
-      event.repository?.full_name === repository &&
-      event.repository.default_branch === config.base
+      event.ref === env.GITHUB_REF
     )
       await wakeDependentsAfterPush(github, event, config.base);
     return;
@@ -228,11 +236,6 @@ async function main() {
     return;
   }
 
-  if (
-    env.GITHUB_REF !== `refs/heads/${config.base}` ||
-    event.repository?.default_branch !== config.base
-  )
-    throw new Error('자동 개발은 저장소의 기본 dev 브랜치에서만 실행됩니다.');
   const resume = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   if (
     !resume &&

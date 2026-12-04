@@ -35,12 +35,25 @@ export function createGitHub({
   repository,
   token,
   publishingToken,
+  expectedDefaultBranch,
   request = fetch,
   sleep = wait,
 }) {
   const repo = `https://api.github.com/repos/${repository}`;
   const [owner, repoName] = repository.split('/');
   const reviewChecks = new Map();
+
+  async function repositoryDefaultBranch() {
+    const info = await api('');
+    return info.default_branch;
+  }
+
+  async function assertDefaultBranch() {
+    if ((await repositoryDefaultBranch()) !== expectedDefaultBranch)
+      throw new NeedsHuman(
+        '저장소 기본 브랜치가 바뀌어 이 실행의 쓰기 작업을 중단했습니다.',
+      );
+  }
 
   async function verifyCredentials() {
     if (!publishingToken)
@@ -49,7 +62,10 @@ export function createGitHub({
       );
     await verifyCredentialIsolation(
       (target) => api(target, { credentialCheck: true }),
-      { environment: config.credentialsEnvironment, base: config.base },
+      {
+        environment: config.credentialsEnvironment,
+        base: expectedDefaultBranch ?? config.base,
+      },
     );
   }
 
@@ -66,6 +82,8 @@ export function createGitHub({
     try {
       if (publish) await verifyCredentials();
       await beforeWrite?.();
+      if (method !== 'GET' && expectedDefaultBranch)
+        await assertDefaultBranch();
     } catch (error) {
       throw Object.assign(error, { writeRejected: true });
     }
@@ -240,6 +258,8 @@ export function createGitHub({
 
   return {
     verifyCredentials,
+    repositoryDefaultBranch,
+    assertDefaultBranch,
     issue(number) {
       return api(`/issues/${number}`);
     },
@@ -274,7 +294,7 @@ export function createGitHub({
           repository(owner: $owner, name: $repo) {
             issue(number: $issue) {
               closedByPullRequestsReferences(first: 50, after: $after) {
-                nodes { merged baseRefName baseRepository { nameWithOwner } }
+                nodes { merged baseRefName baseRepository { nameWithOwner } mergeCommit { oid } }
                 pageInfo { hasNextPage endCursor }
               }
             }
@@ -283,16 +303,24 @@ export function createGitHub({
         { issue },
         (repo) => repo?.issue?.closedByPullRequestsReferences,
       )) {
-        if (
-          nodes.some(
-            (pr) =>
-              pr?.merged === true &&
-              pr.baseRefName === base &&
-              pr.baseRepository?.nameWithOwner?.toLowerCase() ===
-                repository.toLowerCase(),
+        for (const pr of nodes) {
+          if (
+            pr?.merged !== true ||
+            pr.baseRepository?.nameWithOwner?.toLowerCase() !==
+              repository.toLowerCase()
           )
-        )
-          return true;
+            continue;
+          if (pr.baseRefName === base) return true;
+          const sha = pr.mergeCommit?.oid;
+          if (
+            base === 'main' &&
+            pr.baseRefName === 'dev' &&
+            shaPattern.test(sha || '')
+          ) {
+            const result = await api(`/compare/${sha}...main`);
+            if (['ahead', 'identical'].includes(result.status)) return true;
+          }
+        }
       }
       return false;
     },
@@ -770,11 +798,13 @@ export function createGitHub({
       return pr?.isDraft === false && pr.headRefOid === head;
     },
     async squashMerge(state, base, beforeWrite) {
-      if (base !== 'dev')
-        throw new NeedsHuman('자동 스쿼시 머지는 dev 대상 PR에만 적용됩니다.');
+      if (base !== (expectedDefaultBranch ?? config.base))
+        throw new NeedsHuman(
+          '자동 스쿼시 머지는 현재 기본 브랜치 대상 PR에만 적용됩니다.',
+        );
       if (!publishingToken)
         throw new NeedsHuman(
-          '자동 머지에는 기존 dev 푸시 CI를 시작할 AI_AUTOMATION_TOKEN이 필요합니다. 토큰을 설정하거나 PR을 수동으로 머지하세요.',
+          '자동 머지에는 기본 브랜치 푸시 CI를 시작할 AI_AUTOMATION_TOKEN이 필요합니다. 토큰을 설정하거나 PR을 수동으로 머지하세요.',
         );
       const { name, email } = agents[state.developer];
       const message = [

@@ -1848,7 +1848,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[dev\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[dev, main\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);
@@ -1877,7 +1877,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   assert.ok(
     entrypoint.includes(String.raw`/^ai\/issue-([1-9]\d*)-(codex|claude)$/`),
   );
-  assert.match(followup, /ref: refs\/heads\/dev/);
+  assert.match(followup, /ref:.*github\.event\.repository\.default_branch/);
   assert.match(followup, /AI_AUTOMATION_TOKEN:/);
   assert.match(followup, /run\.mjs --complete-ci/);
 });
@@ -2933,4 +2933,58 @@ test('a dev push wakes dependents for each merged PR commit and ignores other pu
     { number: 51, sha: first, base: 'dev' },
     { number: 52, sha: second, base: 'dev' },
   ]);
+});
+
+test('a queued execution cannot dispatch a dependent after the default branch changes', async () => {
+  const requests = [];
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    expectedDefaultBranch: 'dev',
+    async request(url, options) {
+      requests.push(options.method);
+      return Response.json({ default_branch: 'main' });
+    },
+  });
+  await assert.rejects(
+    github.dispatchDependencyResume(4, 'dev', 'reservation'),
+    /기본 브랜치가 바뀌어/,
+  );
+  assert.deepEqual(requests, ['GET']);
+});
+
+test('main recognizes a historical dev dependency only when the exact merge is included', async () => {
+  const sha = 'a'.repeat(40);
+  let comparison = 'diverged';
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    async request(url) {
+      if (url.endsWith('/graphql'))
+        return Response.json({
+          data: {
+            repository: {
+              issue: {
+                closedByPullRequestsReferences: {
+                  nodes: [
+                    {
+                      merged: true,
+                      baseRefName: 'dev',
+                      baseRepository: { nameWithOwner: 'owner/repo' },
+                      mergeCommit: { oid: sha },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false },
+                },
+              },
+            },
+          },
+        });
+      assert.ok(url.endsWith(`/compare/${sha}...main`));
+      return Response.json({ status: comparison });
+    },
+  });
+  assert.equal(await github.hasMergedClosingPull(4, 'main'), false);
+  comparison = 'ahead';
+  assert.equal(await github.hasMergedClosingPull(4, 'main'), true);
 });
