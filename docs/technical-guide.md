@@ -522,8 +522,9 @@ Production은 Git 연동으로 배포한다. 수동 CLI 배포는 명시적인 �
 
 `.github/workflows/production-release.yml`은 `deployment_status`를 받아 같은 커밋의 공유 워크플로
 `.github/workflows/release.yml`을 호출한다. 공유 워크플로는 수동 **프로덕션 릴리스 복구**도 제공한다.
-작업 브랜치의 Preview 이벤트에도 건너뛴 실행이 표시될 수 있다. 검증과 릴리즈 쓰기는 성공한 Production 배포로
-제한한다.
+작업 브랜치의 Preview 배포와 `ai-development` Environment를 사용하는 AI 자동화 작업의 배포 기록도 이 이벤트를
+발생시키므로 건너뛴 실행이 표시될 수 있다. AI 작업 하나에 여러 건이 기록될 수 있다. 검증과 릴리즈 쓰기는
+성공한 Production 배포로 제한한다.
 
 Vercel에서 GitHub 배포 기록을 켠다(`gitProviderOptions.createDeployments: enabled`). GitHub는 배포 상태 이벤트를
 받고 빌드는 여전히 Vercel Git Integration이 수행한다. Repository dispatch는 끈 상태로 둘 수 있다. 추가 Secret이나
