@@ -74,12 +74,10 @@ export function graphColors(
     }
   }
 
-  const starts = new Map<string, string>();
-  for (const { sha } of ordered) starts.set(colorPaths.nodes.get(sha)!, sha);
-
   const colorAt = (sha: string) => {
+    // Path IDs are tip SHAs, so loading older parents does not change the key.
     const path = colorPaths.nodes.get(sha) ?? sha;
-    return namedColors.get(sha) ?? paletteColor(starts.get(path) ?? path);
+    return namedColors.get(sha) ?? paletteColor(path);
   };
   const nodes = new Map(
     [...paths.nodes.keys()].map((sha) => [sha, colorAt(sha)]),
