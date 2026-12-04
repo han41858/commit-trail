@@ -21,7 +21,7 @@ function metadata() {
       '/environments/ai-development/deployment-branch-policies?per_page=100',
       {
         total_count: 1,
-        branch_policies: [{ name: 'dev', type: 'branch' }],
+        branch_policies: [{ name: 'main', type: 'branch' }],
       },
     ],
     [
@@ -45,9 +45,9 @@ function metadata() {
   ]);
 }
 
-const settings = { environment: 'ai-development', base: 'dev' };
+const settings = { environment: 'ai-development', base: 'main' };
 
-test('credential isolation accepts a dev-only Environment with no repository secrets', async () => {
+test('credential isolation accepts a main-only Environment with no repository secrets', async () => {
   const values = metadata();
   const seen = [];
   await verifyCredentialIsolation(async (path) => {

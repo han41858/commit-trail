@@ -41,7 +41,7 @@ function createTestGitHub(options) {
       )
         return Response.json({
           total_count: 1,
-          branch_policies: [{ name: 'dev', type: 'branch' }],
+          branch_policies: [{ name: 'main', type: 'branch' }],
         });
       if (path === '/environments/ai-development/secrets?per_page=100')
         return Response.json({
@@ -131,7 +131,7 @@ function fixture({
       return 290;
     },
     ref: async (branch) =>
-      branch === 'dev' ? (data.base ?? base) : data.remote,
+      branch === 'main' ? (data.base ?? base) : data.remote,
     findPull: async () => (data.pull ? [structuredClone(data.pull)] : []),
     async createBranch(_, sha, beforeWrite) {
       await beforeWrite();
@@ -169,7 +169,7 @@ function fixture({
         body: pullMarker(state.issue),
         draft: true,
         state: 'open',
-        base: 'dev',
+        base: 'main',
         head: state.head,
       };
       if (data.losePullResponse) {
@@ -207,7 +207,7 @@ function fixture({
     },
     async squashMerge(state, baseRef, beforeWrite) {
       await beforeWrite();
-      assert.equal(baseRef, 'dev');
+      assert.equal(baseRef, 'main');
       assert.equal(state.pull, data.pull.number);
       assert.equal(state.head, data.pull.head);
       assert.equal(data.pull.draft, false);
@@ -493,7 +493,7 @@ test('conflicting labels block startup with a deduplicated notice; unlabeled and
   await assert.rejects(run({ resume: true }), /최초 실행은 실행 라벨/);
 });
 
-test('all explicitly blocked issues must have a merged dev PR before a manual resume can develop', async () => {
+test('all explicitly blocked issues must have a merged main PR before a manual resume can develop', async () => {
   const { data, github, run } = fixture();
   const merged = new Set([11]);
   github.blockedBy = async () => [
@@ -501,7 +501,7 @@ test('all explicitly blocked issues must have a merged dev PR before a manual re
     { number: 12, local: true },
   ];
   github.hasMergedClosingPull = async (number, base) => {
-    assert.equal(base, 'dev');
+    assert.equal(base, 'main');
     return merged.has(number);
   };
 
@@ -539,22 +539,22 @@ test('merged dependencies reserve a waiting run only once and a manual resume co
       dispatched.push({ issue, base, reservation });
     await run();
     assert.equal(data.record.state.waitingForDependencies, true);
-    await wakeDependents(github, { number: 31, sha: mergeCommit }, 'dev');
+    await wakeDependents(github, { number: 31, sha: mergeCommit }, 'main');
     assert.deepEqual(dispatched, []);
     merged.add(12);
     data.issue.labels.push({ name: 'ai:stop' });
-    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
+    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
     assert.deepEqual(dispatched, []);
     data.issue.labels.pop();
     github.hasActiveDevelopment = async () => true;
-    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
+    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
     assert.deepEqual(dispatched, []);
     github.hasActiveDevelopment = async () => false;
-    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
-    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
+    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
+    await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
     assert.equal(dispatched.length, 1);
     const { issue, base, reservation } = dispatched[0];
-    assert.deepEqual({ issue, base }, { issue: 13, base: 'dev' });
+    assert.deepEqual({ issue, base }, { issue: 13, base: 'main' });
     assert.equal(
       await run({ resume: true, dependencyResume: 'wrong-reservation' }),
       undefined,
@@ -607,10 +607,10 @@ test('a chain reserves only the dependent whose immediate predecessor merged', a
     dispatchDependencyResume: async (issue) => dispatched.push(issue),
   };
   merged.add(12);
-  await wakeDependents(github, { number: 31, sha: mergeCommit }, 'dev');
+  await wakeDependents(github, { number: 31, sha: mergeCommit }, 'main');
   assert.deepEqual(dispatched, [13]);
   merged.add(13);
-  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
+  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
   assert.deepEqual(dispatched, [13, 14]);
 });
 
@@ -628,8 +628,8 @@ test('an uncertain dependency dispatch leaves a notice and allows manual resume'
   };
   await run();
   merged = true;
-  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
-  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'dev');
+  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
+  await wakeDependents(github, { number: 32, sha: mergeCommit }, 'main');
   assert.equal(attempts, 1);
   assert.match(data.record.state.reason, /예약 결과를 확인하지 못했습니다/);
   assert(
@@ -684,7 +684,7 @@ test('a dependency added during CI blocks the normal and CI follow-up merge path
   }
 });
 
-test('GitHub dependency lookup paginates and requires a closing PR merged into this repo dev', async () => {
+test('GitHub dependency lookup paginates and requires a closing PR merged into this repo main', async () => {
   const calls = [];
   const github = createGitHub({
     repository: 'owner/repo',
@@ -712,12 +712,12 @@ test('GitHub dependency lookup paginates and requires a closing PR merged into t
         return Response.json({ errors: [{ message: 'Unavailable' }] });
       const nodes = variables.after
         ? variables.issue === 2
-          ? [node(true, 'dev')]
+          ? [node(true, 'main')]
           : []
         : [
-            node(false, 'dev'),
-            node(true, 'main'),
-            node(true, 'dev', 'owner/other'),
+            node(false, 'main'),
+            node(true, 'maintenance'),
+            node(true, 'main', 'owner/other'),
           ];
       return Response.json({
         data: {
@@ -739,16 +739,16 @@ test('GitHub dependency lookup paginates and requires a closing PR merged into t
   const dependencies = await github.blockedBy(200);
   assert.equal(dependencies.length, 101);
   assert.deepEqual(dependencies.at(-1), { number: 101, local: false });
-  assert.equal(await github.hasMergedClosingPull(1, 'dev'), false);
-  assert.equal(await github.hasMergedClosingPull(2, 'dev'), true);
+  assert.equal(await github.hasMergedClosingPull(1, 'main'), false);
+  assert.equal(await github.hasMergedClosingPull(2, 'main'), true);
   await assert.rejects(
-    github.hasMergedClosingPull(3, 'dev'),
+    github.hasMergedClosingPull(3, 'main'),
     /could not be verified/,
   );
   assert.equal(calls.length, 7);
 });
 
-test('dependency merge lookup trusts only a verified same-repo merge and dispatches to dev', async () => {
+test('dependency merge lookup trusts only a verified same-repo merge and dispatches to main', async () => {
   const calls = [];
   const github = createGitHub({
     repository: 'owner/repo',
@@ -766,7 +766,7 @@ test('dependency merge lookup trusts only a verified same-repo merge and dispatc
             repository: {
               pullRequest: {
                 merged: true,
-                baseRefName: pull === 31 ? 'dev' : 'main',
+                baseRefName: pull === 31 ? 'main' : 'maintenance',
                 mergeCommit: { oid: mergeCommit },
                 closingIssuesReferences: {
                   nodes: after
@@ -789,22 +789,22 @@ test('dependency merge lookup trusts only a verified same-repo merge and dispatc
     },
   });
   assert.deepEqual(
-    await github.closingIssues(31, mergeCommit, 'dev'),
+    await github.closingIssues(31, mergeCommit, 'main'),
     [11, 12],
   );
   await assert.rejects(
-    github.closingIssues(32, mergeCommit, 'dev'),
+    github.closingIssues(32, mergeCommit, 'main'),
     /could not be verified/,
   );
   await assert.rejects(
-    github.closingIssues(31, heads[0], 'dev'),
+    github.closingIssues(31, heads[0], 'main'),
     /could not be verified/,
   );
-  await github.dispatchDependencyResume(13, 'dev', 'reservation');
+  await github.dispatchDependencyResume(13, 'main', 'reservation');
   assert.deepEqual(calls.at(-1), {
     path: '/repos/owner/repo/actions/workflows/ai-development.yml/dispatches',
     body: {
-      ref: 'dev',
+      ref: 'main',
       inputs: { issue: '13', dependency_resume: 'reservation' },
     },
   });
@@ -863,12 +863,12 @@ test('manual policy merge follow-up confirms the exact revision and closes the I
   });
   const original = data.pull.head;
   data.pull.head = heads[1];
-  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'dev');
+  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'main');
   assert.equal(data.record.state.status, 'needs_human');
   assert.equal(closes, 0);
   data.pull.head = original;
-  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'dev');
-  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'dev');
+  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'main');
+  await wakeDependents(github, { number: 99, sha: mergeCommit }, 'main');
   assert.equal(data.record.state.status, 'merged');
   assert.equal(data.record.state.mergeCommit, mergeCommit);
   assert.equal(data.issue.state_reason, 'completed');
@@ -1189,7 +1189,7 @@ test('a successful CI event cannot merge a stopped or manually changed PR', asyn
       data.pull.head = heads[1];
     },
     (data) => {
-      data.pull.base = 'main';
+      data.pull.base = 'maintenance';
     },
   ]) {
     const { data, run } = fixture({
@@ -1279,7 +1279,7 @@ test('CI completion reserves one recovery and rechecks only the new HEAD', async
   // Issue A passes review, then leaves the queue while it waits for CI.
   assert.equal((await run()).status, 'needs_human');
   assert.equal(data.record.state.awaitingCI, true);
-  // Another Issue merges into dev before the CI of A completes.
+  // Another Issue merges into main before the CI of A completes.
   data.base = newerDev;
   const completion = await runPipeline({
     github,
@@ -1295,7 +1295,7 @@ test('CI completion reserves one recovery and rechecks only the new HEAD', async
   assert.equal(completion.awaitingCI, undefined);
   assert.deepEqual(
     data.events.filter((item) => item?.recovery),
-    [{ issue: 13, ref: 'dev', recovery: completion.baseRecovery }],
+    [{ issue: 13, ref: 'main', recovery: completion.baseRecovery }],
   );
   const duplicate = {
     resume: true,
@@ -1335,7 +1335,7 @@ test('CI completion reserves one recovery and rechecks only the new HEAD', async
   assert.deepEqual(data.mergeRequests, [heads[1]]);
 });
 
-test('a dev change before anything is published restarts from the new dev', async () => {
+test('a main change before anything is published restarts from the new main', async () => {
   const newerDev = 'f'.repeat(40);
   const { data, run } = fixture();
   await run({
@@ -1445,7 +1445,7 @@ test('legacy empty branch recovery is still charged to the restart limit', async
   assert.equal(data.commits.length, 0);
 });
 
-test('a dev change after committing or just before creating the PR preserves the commit', async () => {
+test('a main change after committing or just before creating the PR preserves the commit', async () => {
   for (const stage of ['commit', 'findPull']) {
     const { data, github, run } = fixture();
     const execute = github[stage];
@@ -1636,10 +1636,10 @@ test('cleanup stops only the matching reserved recovery that failed before start
   await reconcile(
     github,
     { ...reservedRun, actor: { login: 'contributor' } },
-    'dev',
+    'main',
   );
   assert.equal(data.record.state.baseRecovery, reservation);
-  await reconcile(github, reservedRun, 'dev');
+  await reconcile(github, reservedRun, 'main');
   assert.equal(data.record.state.status, 'needs_human');
   assert.equal(data.record.state.baseRecovery, undefined);
   assert.match(
@@ -1654,7 +1654,7 @@ test('cleanup stops only the matching reserved recovery that failed before start
     (await run({ resume: true, checkCI: async () => ({ ok: true }) })).status,
     'merged',
   );
-  await reconcile(github, reservedRun, 'dev');
+  await reconcile(github, reservedRun, 'main');
   assert.equal(data.record.state.status, 'merged');
 });
 
@@ -1824,10 +1824,10 @@ test('active development detects old and new run titles for the same issue', asy
     `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
   ]) {
     candidate = title;
-    assert.equal(await github.hasActiveDevelopment(13, 'dev', {}), true);
-    assert.equal(await github.hasActiveDevelopment(1, 'dev', {}), false);
+    assert.equal(await github.hasActiveDevelopment(13, 'main', {}), true);
+    assert.equal(await github.hasActiveDevelopment(1, 'main', {}), false);
     assert.equal(
-      await github.hasActiveDevelopment(13, 'dev', { runId: 9, attempt: 1 }),
+      await github.hasActiveDevelopment(13, 'main', { runId: 9, attempt: 1 }),
       false,
     );
   }
@@ -1848,7 +1848,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[dev, main\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);
@@ -2153,7 +2153,7 @@ test('GitHub adapter requires exact CI identity and uses compare-and-swap for pu
 test('GitHub branch refresh publishes with the exact HEAD and returns the merged base', async () => {
   const previous = 'b'.repeat(40);
   const merged = 'c'.repeat(40);
-  const dev = 'f'.repeat(40);
+  const main = 'f'.repeat(40);
   const state = { pull: 99, head: previous, branch: 'ai/issue-13-codex' };
   const requests = [];
   let polls = 0;
@@ -2171,12 +2171,12 @@ test('GitHub branch refresh publishes with the exact HEAD and returns the merged
         return Response.json({
           object: { sha: polls++ ? merged : previous },
         });
-      return Response.json({ parents: [{ sha: previous }, { sha: dev }] });
+      return Response.json({ parents: [{ sha: previous }, { sha: main }] });
     },
   });
   assert.deepEqual(await github.updateBranch(state), {
     head: merged,
-    base: dev,
+    base: main,
   });
   assert.equal(requests[0].options.method, 'PUT');
   assert.equal(
@@ -2188,7 +2188,7 @@ test('GitHub branch refresh publishes with the exact HEAD and returns the merged
   });
   // A commit that is not a merge of the recorded HEAD is never treated as a refresh.
   assert.equal(
-    await github.mergedRefreshBase({ ...state, head: dev }, merged, 'dev'),
+    await github.mergedRefreshBase({ ...state, head: main }, merged, 'main'),
     null,
   );
   status = 422;
@@ -2242,14 +2242,14 @@ test('GitHub squash merge uses the publishing token and exact reviewed HEAD', as
     summary: '기본값 처리',
     revisionSummary: '경계값 보완',
   };
-  await assert.rejects(github.squashMerge(state, 'main'), NeedsHuman);
+  await assert.rejects(github.squashMerge(state, 'maintenance'), NeedsHuman);
   await assert.rejects(
-    createGitHub(options).squashMerge(state, 'dev'),
+    createGitHub(options).squashMerge(state, 'main'),
     /AI_AUTOMATION_TOKEN/,
   );
   assert.equal(requests.length, 0);
 
-  assert.equal(await github.squashMerge(state, 'dev'), mergeCommit);
+  assert.equal(await github.squashMerge(state, 'main'), mergeCommit);
   const [request] = requests;
   assert.equal(
     request.url,
@@ -2265,7 +2265,7 @@ test('GitHub squash merge uses the publishing token and exact reviewed HEAD', as
       '기본값 처리\n\n경계값 보완\n\nCloses #13\n\nCo-authored-by: Codex <noreply@openai.com>',
   });
   conflict = true;
-  await assert.rejects(github.squashMerge(state, 'dev'), /HEAD가 변경/);
+  await assert.rejects(github.squashMerge(state, 'main'), /HEAD가 변경/);
   assert.equal(requests.length, 2);
 });
 
@@ -2834,7 +2834,7 @@ test('a merged PR whose issue could not be closed retries only issue closure', a
   assert.equal(data.mergeRequests.length, 1);
 });
 
-test('merged PR lookup accepts only this repository dev merge commit and retries a late link', async () => {
+test('merged PR lookup accepts only this repository main merge commit and retries a late link', async () => {
   const sha = 'a'.repeat(40);
   const calls = [];
   const slept = [];
@@ -2845,31 +2845,31 @@ test('merged PR lookup accepts only this repository dev merge commit and retries
         number: 41,
         merged_at: 'now',
         merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'Owner/Repo' } },
+        base: { ref: 'main', repo: { full_name: 'Owner/Repo' } },
       },
       {
         number: 42,
         merged_at: null,
         merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
+        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
       },
       {
         number: 43,
         merged_at: 'now',
         merge_commit_sha: 'b'.repeat(40),
-        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
+        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
       },
       {
         number: 44,
         merged_at: 'now',
         merge_commit_sha: sha,
-        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
+        base: { ref: 'maintenance', repo: { full_name: 'owner/repo' } },
       },
       {
         number: 45,
         merged_at: 'now',
         merge_commit_sha: sha,
-        base: { ref: 'dev', repo: { full_name: 'fork/repo' } },
+        base: { ref: 'main', repo: { full_name: 'fork/repo' } },
       },
     ],
   ];
@@ -2882,7 +2882,7 @@ test('merged PR lookup accepts only this repository dev merge commit and retries
       return Response.json(responses.shift());
     },
   });
-  assert.deepEqual(await github.mergedPulls(sha, 'dev'), [41]);
+  assert.deepEqual(await github.mergedPulls(sha, 'main'), [41]);
   assert.deepEqual(calls, [
     `GET /repos/owner/repo/commits/${sha}/pulls`,
     `GET /repos/owner/repo/commits/${sha}/pulls`,
@@ -2890,13 +2890,13 @@ test('merged PR lookup accepts only this repository dev merge commit and retries
   assert.deepEqual(slept, [3000]);
 });
 
-test('a dev push wakes dependents for each merged PR commit and ignores other pushes', async () => {
+test('a main push wakes dependents for each merged PR commit and ignores other pushes', async () => {
   const first = 'a'.repeat(40);
   const second = 'b'.repeat(40);
   const woken = [];
   const github = {
     async mergedPulls(sha, base) {
-      assert.equal(base, 'dev');
+      assert.equal(base, 'main');
       return sha === first ? [51] : sha === second ? [52] : [];
     },
     async closingIssues(number, sha, base) {
@@ -2906,32 +2906,32 @@ test('a dev push wakes dependents for each merged PR commit and ignores other pu
   };
   await wakeDependentsAfterPush(
     github,
-    { ref: 'refs/heads/main', after: first, commits: [{ id: first }] },
-    'dev',
+    { ref: 'refs/heads/maintenance', after: first, commits: [{ id: first }] },
+    'main',
   );
   await wakeDependentsAfterPush(
     github,
-    { ref: 'refs/heads/dev', deleted: true, after: first, commits: [] },
-    'dev',
+    { ref: 'refs/heads/main', deleted: true, after: first, commits: [] },
+    'main',
   );
   await wakeDependentsAfterPush(
     github,
-    { ref: 'refs/heads/dev', forced: true, after: first, commits: [] },
-    'dev',
+    { ref: 'refs/heads/main', forced: true, after: first, commits: [] },
+    'main',
   );
   assert.deepEqual(woken, []);
   await wakeDependentsAfterPush(
     github,
     {
-      ref: 'refs/heads/dev',
+      ref: 'refs/heads/main',
       after: second,
       commits: [{ id: first }, { id: 'not-a-sha' }, { id: second }],
     },
-    'dev',
+    'main',
   );
   assert.deepEqual(woken, [
-    { number: 51, sha: first, base: 'dev' },
-    { number: 52, sha: second, base: 'dev' },
+    { number: 51, sha: first, base: 'main' },
+    { number: 52, sha: second, base: 'main' },
   ]);
 });
 
@@ -2940,14 +2940,14 @@ test('a queued execution cannot dispatch a dependent after the default branch ch
   const github = createGitHub({
     repository: 'owner/repo',
     token: 'workflow-token',
-    expectedDefaultBranch: 'dev',
+    expectedDefaultBranch: 'main',
     async request(url, options) {
       requests.push(options.method);
-      return Response.json({ default_branch: 'main' });
+      return Response.json({ default_branch: 'maintenance' });
     },
   });
   await assert.rejects(
-    github.dispatchDependencyResume(4, 'dev', 'reservation'),
+    github.dispatchDependencyResume(4, 'main', 'reservation'),
     /기본 브랜치가 바뀌어/,
   );
   assert.deepEqual(requests, ['GET']);

@@ -2,7 +2,7 @@ name: 프로덕션 릴리스 복구
 run-name: "${{ github.event_name == 'deployment_status' && '프로덕션 릴리스' || '프로덕션 릴리스 복구' }} · 배포 #${{ github.event.deployment.id || inputs.deployment_id }}"
 
 on:
-  # Automatic deployment events enter through production-release.yml on main only.
+  # Automatic deployment events enter through production-release.yml.
   workflow_call:
   workflow_dispatch:
     inputs:

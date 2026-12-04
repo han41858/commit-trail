@@ -43,7 +43,7 @@ function workPull(pr, repository, base) {
     pr.base?.ref === base &&
     pr.base.repo?.full_name === repository &&
     pr.head?.repo?.full_name === repository &&
-    !['dev', 'main'].includes(pr.head.ref) &&
+    pr.head.ref !== base &&
     shaPattern.test(pr.head.sha)
   );
 }

@@ -72,7 +72,7 @@ test('source, public documents, templates, settings and unknown paths run all ch
     'vercel.json',
     '.nvmrc',
     '.github/workflows/ci.yml',
-    '.github/rulesets/dev.json',
+    '.github/rulesets/main.json',
     '.github/scripts/release.mjs',
     'templates/build-template.md',
     'docs-config.json',

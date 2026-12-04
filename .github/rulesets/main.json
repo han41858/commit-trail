@@ -15,7 +15,8 @@
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "Test and build", "integration_id": 15368 }
         ]
@@ -29,7 +30,9 @@
         "require_last_push_approval": false,
         "required_approving_review_count": 0,
         "required_review_thread_resolution": false,
-        "allowed_merge_methods": ["merge"]
+        "require_extra_approval_for_unattributed_changes": true,
+        "required_reviewers": [],
+        "allowed_merge_methods": ["squash"]
       }
     }
   ]
