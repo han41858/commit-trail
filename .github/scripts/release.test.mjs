@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import {
   inspectDeployment,
   publishRelease,
@@ -8,23 +8,27 @@ import {
   releaseTag,
 } from './release.mjs';
 
-const targetBranch = process.env.GITHUB_BASE_REF || process.env.GITHUB_REF_NAME;
-
-test(
-  'automatic release entrypoint exists only on main',
-  {
-    skip: !['dev', 'main'].includes(targetBranch),
-  },
-  () => {
-    assert.equal(
-      existsSync(
-        new URL('../workflows/production-release.yml', import.meta.url),
-      ),
-      targetBranch === 'main',
-      'Keep the automatic entrypoint on main; dev must only expose manual recovery.',
-    );
-  },
-);
+test('release entrypoint delegates deployment events to guarded release workflow', () => {
+  const entry = readFileSync(
+    new URL('../workflows/production-release.yml', import.meta.url),
+    'utf8',
+  );
+  const workflow = readFileSync(
+    new URL('../workflows/release.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(entry, /on:\s+deployment_status:/);
+  assert.match(entry, /uses: \.\/\.github\/workflows\/release\.yml/);
+  assert.match(
+    workflow,
+    /github\.event\.deployment\.environment == 'Production'/,
+  );
+  assert.match(
+    workflow,
+    /ref: \$\{\{ needs\.inspect\.outputs\.automation_sha \}\}/,
+  );
+  assert.match(workflow, /if: needs\.inspect\.outputs\.eligible == 'true'/);
+});
 
 const SHA = 'a'.repeat(40),
   OTHER = 'b'.repeat(40);
@@ -77,7 +81,7 @@ function fixture() {
       sender: bot,
       deployment: { id: 42, sha: SHA },
       deployment_status: { id: 99, state: 'success' },
-      repository: { default_branch: 'dev' },
+      repository: { default_branch: 'main' },
     },
   };
   const wrap = (name, fn) => async (args) => {
@@ -465,7 +469,7 @@ test('delayed success events do not replace a newer Latest release', async () =>
 test('manual recovery defaults to dry run and cannot use an unprotected branch', async () => {
   const f = fixture();
   f.context.eventName = 'workflow_dispatch';
-  f.context.ref = 'refs/heads/dev';
+  f.context.ref = 'refs/heads/main';
   f.context.payload.inputs = { deployment_id: '42' };
   assert.equal((await publishRelease(f.api)).dryRun, true);
   assert.equal(f.writes().length, 0);
@@ -476,7 +480,7 @@ test('manual recovery defaults to dry run and cannot use an unprotected branch',
 test('manual recovery can explicitly publish a verified successful production deployment', async () => {
   const f = fixture();
   f.context.eventName = 'workflow_dispatch';
-  f.context.ref = 'refs/heads/dev';
+  f.context.ref = 'refs/heads/main';
   f.context.payload.inputs = { deployment_id: '42', dry_run: 'false' };
   assert.equal((await publishRelease(f.api)).created, true);
 });
@@ -484,7 +488,7 @@ test('manual recovery can explicitly publish a verified successful production de
 test('manual retry rejects a failed deployment while allowing an inactive historical success', async () => {
   const f = fixture();
   f.context.eventName = 'workflow_dispatch';
-  f.context.ref = 'refs/heads/dev';
+  f.context.ref = 'refs/heads/main';
   f.context.payload.inputs = { deployment_id: '42' };
   f.state.statuses = [{ ...f.state.status, state: 'failure' }];
   assert.equal((await publishRelease(f.api)).eligible, false);
@@ -869,7 +873,7 @@ test('manual dry run does not prune an already published matching release', asyn
     object: { type: 'commit', sha: SHA },
   });
   f.context.eventName = 'workflow_dispatch';
-  f.context.ref = 'refs/heads/dev';
+  f.context.ref = 'refs/heads/main';
   f.context.payload.inputs = { deployment_id: '42' };
   const result = await publishRelease(f.api);
   assert.equal(result.dryRun, true);

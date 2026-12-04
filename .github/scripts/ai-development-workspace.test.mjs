@@ -39,7 +39,7 @@ function fixture(
     cwd,
     config: {
       instructions: 'AGENTS.md',
-      base: 'dev',
+      base: 'main',
       checks: ['node --version'],
       ...config,
     },

@@ -311,6 +311,7 @@ export function createGitHub({
           )
             continue;
           if (pr.baseRefName === base) return true;
+          // Historical dependencies remain valid after the dev branch is removed.
           const sha = pr.mergeCommit?.oid;
           if (
             base === 'main' &&

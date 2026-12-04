@@ -57,7 +57,7 @@ export async function verifyCredentialIsolation(
         `/environments/${encodeURIComponent(item.name)}/secrets?per_page=1`,
       );
       if (secrets.total_count === 0 && secrets.secrets?.length === 0) continue;
-      await requireBranches(api, item, [base, 'main']);
+      await requireBranches(api, item, [base]);
     }
   } catch (error) {
     if (error instanceof NeedsHuman) throw error;

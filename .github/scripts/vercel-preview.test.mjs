@@ -9,7 +9,7 @@ const repo = { full_name: repository };
 const pull = {
   number: 17,
   state: 'open',
-  base: { ref: 'dev', repo },
+  base: { ref: 'main', repo },
   head: { ref: 'feature/graph', sha: head, repo },
 };
 const bot = { id: 35613825, login: 'vercel[bot]', type: 'Bot' };
@@ -173,9 +173,12 @@ test('pending and failed latest previews do not reuse an older success', async (
   }
 });
 
-test('a main-default repository verifies a same-repository PR targeting main', async () => {
+test('preview verification excludes PRs from main or targeting another branch', async () => {
   const { data, run } = fixture();
-  data.current.base.ref = 'main';
-  await run({ base: 'main', pull: data.current });
-  assert.equal(data.writes[0]?.check.conclusion, 'success');
+  data.current.head.ref = 'main';
+  await run({ pull: data.current });
+  data.current.head.ref = pull.head.ref;
+  data.current.base.ref = 'maintenance';
+  await run({ pull: data.current });
+  assert.deepEqual(data.writes, []);
 });

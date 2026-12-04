@@ -1,7 +1,7 @@
 const formatCheck = './node_modules/.bin/prettier . --check';
 
 export const config = {
-  base: 'dev',
+  base: 'main',
   ciWorkflow: 'ci.yml',
   requiredJob: 'Test and build',
   maxReviews: 3,
@@ -40,7 +40,7 @@ export const agents = {
 };
 
 export function automationBase(branch) {
-  if (branch !== 'dev' && branch !== 'main')
-    throw new Error('자동화 기본 브랜치는 dev 또는 main이어야 합니다.');
+  if (branch !== config.base)
+    throw new Error('자동화 기본 브랜치는 main이어야 합니다.');
   return branch;
 }
