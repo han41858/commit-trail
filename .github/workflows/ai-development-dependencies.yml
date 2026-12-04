@@ -2,17 +2,19 @@ name: AI 개발 선행 작업 확인
 run-name: 'AI 개발 선행 작업 확인 · ${{ github.ref_name }}'
 
 # GitHub blocks pull_request_target in public repositories by default.
-# A merge into dev is a trusted push, so the script finds the merged PR from it.
+# A merge into the default branch is a trusted push, so the script finds the merged PR from it.
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
 
 permissions: {}
 
 jobs:
   wake-dependents:
     name: 선행 머지 확인 및 후속 작업 재개
-    if: github.event.deleted != true && github.event.forced != true
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.event.deleted != true && github.event.forced != true
     concurrency:
       group: ai-development-${{ github.repository }}
       queue: max

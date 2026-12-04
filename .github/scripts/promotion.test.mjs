@@ -23,6 +23,7 @@ test('CI preserves a static required check and runs the job for PR edits', () =>
 
 const promotion = {
   eventName: 'pull_request',
+  defaultBranch: 'dev',
   baseRef: 'main',
   headRef: 'dev',
   headRepository: 'han41858/commit-trail',
@@ -93,4 +94,18 @@ test('feature and fork PRs targeting dev continue through ordinary validation', 
 
 test('push validation does not require pull-request metadata', () => {
   assert.doesNotThrow(() => assertMainPromotion({ eventName: 'push' }));
+});
+
+test('when main is the default, ordinary work PRs may target it', () => {
+  assert.doesNotThrow(() =>
+    assertMainPromotion({
+      ...promotion,
+      defaultBranch: 'main',
+      headRef: 'feat/example',
+    }),
+  );
+  assert.throws(
+    () => assertMainPromotion({ ...promotion, defaultBranch: undefined }),
+    /Merge into dev first/,
+  );
 });

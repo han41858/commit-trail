@@ -30,6 +30,7 @@ jobs:
       # Keep this required job running even for documentation-only changes.
       - name: dev에서 main으로의 승격 경로 확인
         env:
+          PROMOTION_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PROMOTION_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: node .github/scripts/check-promotion.mjs
 

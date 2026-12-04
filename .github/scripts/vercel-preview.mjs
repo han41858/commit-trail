@@ -1,6 +1,9 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { config } from './ai-development/config.mjs';
+import {
+  automationBase,
+  config as defaults,
+} from './ai-development/config.mjs';
 import { createGitHub, checkRequiredCI } from './ai-development/github.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/;
@@ -34,13 +37,13 @@ export async function findGitPreview(github, head) {
   }
 }
 
-function workPull(pr, repository) {
+function workPull(pr, repository, base) {
   return (
     pr?.state === 'open' &&
-    pr.base?.ref === config.base &&
+    pr.base?.ref === base &&
     pr.base.repo?.full_name === repository &&
     pr.head?.repo?.full_name === repository &&
-    !['main', config.base].includes(pr.head.ref) &&
+    !['dev', 'main'].includes(pr.head.ref) &&
     shaPattern.test(pr.head.sha)
   );
 }
@@ -50,10 +53,11 @@ export async function deployPreview({
   repository,
   pull,
   ciRun,
+  base = defaults.base,
   sleep = () => wait(5000),
   attempts = 60,
 }) {
-  if (!workPull(pull, repository)) return;
+  if (!workPull(pull, repository, base)) return;
   const state = {
     pull: pull.number,
     head: pull.head.sha,
@@ -71,7 +75,7 @@ export async function deployPreview({
   async function eligible() {
     const current = await github.pull(state.pull);
     return (
-      workPull(current, repository) &&
+      workPull(current, repository, base) &&
       current.head.sha === state.head &&
       current.head.ref === state.branch &&
       (await github.previewRequested(state.pull))
@@ -79,7 +83,12 @@ export async function deployPreview({
   }
 
   if (!(await eligible())) return;
-  const ci = await checkRequiredCI(github, config, state, async () => {});
+  const ci = await checkRequiredCI(
+    github,
+    { ...defaults, base },
+    state,
+    async () => {},
+  );
   if (!ci.ok) return;
   const existing = await github.previewCheck(state);
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -123,20 +132,25 @@ async function main() {
   const env = process.env;
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   const repository = env.GITHUB_REPOSITORY;
-  if (
-    env.GITHUB_REF !== `refs/heads/${config.base}` ||
-    event.repository?.full_name !== repository ||
-    event.repository.default_branch !== config.base ||
-    !env.GH_TOKEN
-  )
-    return;
-  const github = createGitHub({ repository, token: env.GH_TOKEN });
+  if (event.repository?.full_name !== repository || !env.GH_TOKEN) return;
+  const metadata = createGitHub({ repository, token: env.GH_TOKEN });
+  const base = automationBase(
+    event.repository.default_branch ||
+      (await metadata.repositoryDefaultBranch()),
+  );
+  if (env.GITHUB_REF !== `refs/heads/${base}`) return;
+  const github = createGitHub({
+    repository,
+    token: env.GH_TOKEN,
+    expectedDefaultBranch: base,
+  });
+  await github.assertDefaultBranch();
 
   const run = event.workflow_run;
   let pull;
   if (env.GITHUB_EVENT_NAME === 'workflow_run') {
     if (
-      run?.path !== `.github/workflows/${config.ciWorkflow}` ||
+      run?.path !== `.github/workflows/${defaults.ciWorkflow}` ||
       run.event !== 'pull_request' ||
       run.status !== 'completed' ||
       run.conclusion !== 'success' ||
@@ -147,7 +161,7 @@ async function main() {
       return;
     const pulls = (await github.findPull(run.head_branch)).filter(
       (pr) =>
-        workPull(pr, repository) &&
+        workPull(pr, repository, base) &&
         pr.head.sha === run.head_sha &&
         (!run.pull_requests?.length ||
           run.pull_requests.some(({ number }) => number === pr.number)),
@@ -166,14 +180,14 @@ async function main() {
     pull = await github.pull(number);
   } else return;
 
-  if (!workPull(pull, repository)) return;
+  if (!workPull(pull, repository, base)) return;
   if (process.argv.includes('--identify')) {
     if (!(await github.previewRequested(pull.number))) return;
     appendFileSync(env.GITHUB_OUTPUT, `head=${pull.head.sha}\n`);
     return;
   }
   if (pull.head.sha !== env.PREVIEW_HEAD) return;
-  await deployPreview({ github, repository, pull, ciRun: run });
+  await deployPreview({ github, repository, pull, ciRun: run, base });
 }
 
 if (import.meta.main)

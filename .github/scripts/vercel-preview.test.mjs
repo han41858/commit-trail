@@ -172,3 +172,10 @@ test('pending and failed latest previews do not reuse an older success', async (
     assert.equal(result?.conclusion, state === 'error' ? 'failure' : undefined);
   }
 });
+
+test('a main-default repository verifies a same-repository PR targeting main', async () => {
+  const { data, run } = fixture();
+  data.current.base.ref = 'main';
+  await run({ base: 'main', pull: data.current });
+  assert.equal(data.writes[0]?.check.conclusion, 'success');
+});
