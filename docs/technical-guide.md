@@ -214,7 +214,7 @@ Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 
 AI 작업은 실행 라벨보다 먼저 붙인다. PR은 GitHub가 닫힐 이슈로 인식하는 방식으로 연결한다(예: `Closes #123`).
 문서·CI·자동화 변경은 기본적으로 라벨 없이 검증한다.
 
-**Vercel Preview** 검사는 같은 저장소에서 `main`를 대상으로 열려 있는 PR의 **Test and build**가 통과하면 실행한다.
+**Vercel Preview** 검사는 같은 저장소에서 `main`을 대상으로 열려 있는 PR의 **Test and build**가 통과하면 실행한다.
 GitHub에 기록된 Vercel 봇의 `Preview` 배포 SHA를 PR의 현재 HEAD와 대조하고, Vercel 봇의 최신 성공 상태 및
 Commit Trail 프로젝트의 프리뷰 URL을 확인한다. GitHub Actions 기본 토큰의 배포 읽기 권한을 사용한다.
 Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.createDeployments: enabled`).
@@ -223,7 +223,7 @@ Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실
 확인하지 못하면 PR 검사에서 조치가 필요하다고 표시한다. 서로 다른 HEAD의 확인 작업은 독립적으로 실행된다.
 
 배포가 늦어 검사 시간이 끝났다면 Vercel에서 해당 커밋의 프리뷰 상태를 확인한 뒤 **Vercel 프리뷰 배포 → Run workflow**에서
-`main`와 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `main`를
+`main`과 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `main`을
 작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
 
 PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
@@ -312,7 +312,7 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
 
 개발·정리·머지 후속 작업은 저장소 단위의 공유 동시성 그룹(`queue: max`, `cancel-in-progress: false`)을 사용한다.
 여러 작은 Issue에는 각각 실행 라벨을 붙여 큐에 넣는다. 작업은 대기한 순서대로 한 번에 하나씩 실행하며, 앞선
-작업이 머지됐다면 다음 새 Issue는 그 변경을 포함한 `main`를 사용한다. 앞선 Issue가 CI 대기로 큐를 비우면 다른
+작업이 머지됐다면 다음 새 Issue는 그 변경을 포함한 `main`을 사용한다. 앞선 Issue가 CI 대기로 큐를 비우면 다른
 작업이 먼저 진행될 수 있다. 큐는 실행을 직렬화하고, 컨트롤러가 별도로 Issue 의존성을 확인한다.
 
 GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트롤러는 최초 실행과 수동 재개에서 모델을
@@ -336,7 +336,7 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 
 `AI 개발 CI 후속 처리`는 `ai/issue-*` 브랜치에서 완료된 같은 저장소의 PR CI를 받는다.
 후속 job은 스크립트에서 작업 브랜치 이름과 Issue 번호를 검증한 뒤 상태를 읽는다.
-이미 리뷰를 통과해 CI를 기다리는 **같은 Issue의 같은 HEAD**만 이어서 처리한다. 다른 머지로 `main`가 바뀌었다면
+이미 리뷰를 통과해 CI를 기다리는 **같은 Issue의 같은 HEAD**만 이어서 처리한다. 다른 머지로 `main`이 바뀌었다면
 취소 이외의 완료 이벤트를 처리하는 후속 작업은 Issue에 `recovering_base` 상태를 기록하고 기존 개발 워크플로에 복구를
 한 번 예약한다. 취소 이벤트는 현재 CI가 취소된 상태일 때 그 상태를 기록한다. 이전 CI 실행의
 성공·실패 기록은 그대로 남으며 현재 진행 상태는 Issue의 상태 댓글에서 확인한다.
