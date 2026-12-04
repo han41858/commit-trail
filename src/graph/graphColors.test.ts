@@ -97,6 +97,33 @@ test('pagination fills parent reservations and colors the expanded paths determi
     assert.deepEqual(after[kind], fresh[kind]);
 });
 
+test('anonymous merged paths keep their node and merge colors when older parents load', () => {
+  const branches = [ref('main', 'm')];
+  const first = [
+    c('m', 'b', 'f'),
+    c('b', 'root'),
+    c('f', 'g'),
+    c('g', 'h'),
+    c('root'),
+  ];
+  const before = graphColors(first, branches, 'main');
+  const after = graphColors([...first, c('h', 'root')], branches, 'main');
+  const color = before.nodes.get('f');
+  assert.notEqual(color, undefined);
+
+  // The old keys 'g' and 'h' hash to different palette indices.
+  for (const sha of ['f', 'g']) {
+    assert.equal(before.paths.nodes.get(sha), 'f');
+    assert.equal(before.nodes.get(sha), color);
+  }
+  for (const sha of ['f', 'g', 'h']) {
+    assert.equal(after.paths.nodes.get(sha), 'f');
+    assert.equal(after.nodes.get(sha), color);
+  }
+  assert.equal(before.edges.get('m:f'), color);
+  assert.equal(after.edges.get('m:f'), color);
+});
+
 test('a late reference inside anonymous merged history is an alias of that path', () => {
   const commits = [
     c('m', 'b', 'f'),
