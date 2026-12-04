@@ -43,6 +43,24 @@ test('recommendations contain at most 30 existing refs ordered by merged PR coun
   assert.equal(ranked.at(-1)?.name, 'branch-11');
   assert.ok(!ranked.some((b) => b.name === 'deleted'));
 });
+test('recommendations skip a missing default branch and break merge-count ties by name', () => {
+  const branches = ['zeta', 'alpha', 'main', 'beta', 'release'].map(branch);
+  const counts = {
+    develop: 1000,
+    deleted: 2000,
+    zeta: 7,
+    alpha: 7,
+    beta: 1,
+    release: 10,
+  };
+  const ranked = recommendBranches(branches, counts, 'develop');
+
+  assert.deepEqual(
+    ranked.map((b) => b.name),
+    ['main', 'release', 'alpha', 'zeta', 'beta'],
+  );
+});
+
 test('90-day counts exclude unmerged and old merges and deduplicate overlapping PR pages', () => {
   const tally = new PullCounts(new Date('2026-10-29T12:00:00Z'));
   const now = '2026-10-29T10:00:00Z';
