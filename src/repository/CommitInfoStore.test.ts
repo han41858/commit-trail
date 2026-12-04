@@ -722,15 +722,23 @@ test('known active job counts and cold completed workflows produce a complete co
     },
   );
 });
-test('a finished workflow gets one final snapshot while its sibling remains active, then stops polling', async () => {
+test('English and Korean workflow names keep independent runs and stop polling when finished', async () => {
   let phase = 0;
   await using(
     (url) => {
       if (url.pathname.endsWith('/actions/runs'))
         return response({
           workflow_runs: [
-            run(1, phase === 2 ? 'completed' : 'in_progress'),
-            run(2, phase ? 'completed' : 'in_progress'),
+            {
+              ...run(1, phase === 2 ? 'completed' : 'in_progress'),
+              workflow_id: 7,
+              name: 'AI development',
+            },
+            {
+              ...run(2, phase ? 'completed' : 'in_progress'),
+              workflow_id: 7,
+              name: 'AI 자동 개발',
+            },
           ],
         });
       if (url.pathname.endsWith('/jobs')) {
@@ -758,6 +766,14 @@ test('a finished workflow gets one final snapshot while its sibling remains acti
       await store.open('a/b', '');
       await store.inspect('a');
       assert.equal(store.getSnapshot().bySha.get('a')!.actions!.ratio, 0.5);
+      assert.deepEqual(
+        store
+          .getSnapshot()
+          .bySha.get('a')!
+          .runs.map(({ name }) => name)
+          .sort(),
+        ['AI development', 'AI 자동 개발'].sort(),
+      );
       phase = 1;
       await store.refresh();
       assert.equal(store.getSnapshot().bySha.get('a')!.actions!.ratio, 0.75);

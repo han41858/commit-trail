@@ -8,6 +8,7 @@ import {
   pullMarker,
   pipelineExitCode,
   wakeDependents,
+  wakeDependentsAfterPush,
 } from './ai-development/engine.mjs';
 import { createGitHub, checkRequiredCI } from './ai-development/github.mjs';
 import {
@@ -1626,7 +1627,7 @@ test('cleanup stops only the matching reserved recovery that failed before start
     runId: 101,
   });
   const reservedRun = {
-    display_title: `AI development for Issue #13 · base recovery ${reservation}`,
+    display_title: `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
     actor: { login: 'github-actions[bot]' },
     id: 102,
     run_attempt: 1,
@@ -1750,7 +1751,7 @@ test('cleanup only updates the exact interrupted attempt, and ai:stop halts work
   assert.equal(data.record.state.status, 'needs_human');
   data.record.state.status = 'reviewing';
   const event = {
-    display_title: 'AI development for Issue #13',
+    display_title: 'AI 자동 개발 · 이슈 #13',
     id: 100,
     run_attempt: 2,
     conclusion: 'cancelled',
@@ -1796,6 +1797,42 @@ test('every AI development job shares one queued concurrency group', () => {
   ]);
 });
 
+test('active development detects old and new run titles for the same issue', async () => {
+  const reservation = '12345678-1234-1234-1234-123456789abc';
+  let candidate = '';
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    async request(url) {
+      const path = new URL(url);
+      assert.match(
+        path.pathname,
+        /\/actions\/workflows\/ai-development\.yml\/runs$/,
+      );
+      return Response.json({
+        workflow_runs:
+          path.searchParams.get('status') === 'in_progress'
+            ? [{ display_title: candidate, id: 9, run_attempt: 1 }]
+            : [],
+      });
+    },
+  });
+  for (const title of [
+    'AI development for Issue #13',
+    `AI development for Issue #13 · base recovery ${reservation}`,
+    'AI 자동 개발 · 이슈 #13',
+    `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
+  ]) {
+    candidate = title;
+    assert.equal(await github.hasActiveDevelopment(13, 'dev', {}), true);
+    assert.equal(await github.hasActiveDevelopment(1, 'dev', {}), false);
+    assert.equal(
+      await github.hasActiveDevelopment(13, 'dev', { runId: 9, attempt: 1 }),
+      false,
+    );
+  }
+});
+
 test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   const cleanup = readFileSync(
     new URL('../workflows/ai-development-cleanup.yml', import.meta.url),
@@ -1811,7 +1848,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI development\]\n\s+branches: \[dev\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[dev, main\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);
@@ -1840,7 +1877,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   assert.ok(
     entrypoint.includes(String.raw`/^ai\/issue-([1-9]\d*)-(codex|claude)$/`),
   );
-  assert.match(followup, /ref: refs\/heads\/dev/);
+  assert.match(followup, /ref:.*github\.event\.repository\.default_branch/);
   assert.match(followup, /AI_AUTOMATION_TOKEN:/);
   assert.match(followup, /run\.mjs --complete-ci/);
 });
@@ -2795,4 +2832,159 @@ test('a merged PR whose issue could not be closed retries only issue closure', a
   assert.equal((await run({ resume: true, runId: 101 })).status, 'merged');
   assert.equal(data.issue.state_reason, 'completed');
   assert.equal(data.mergeRequests.length, 1);
+});
+
+test('merged PR lookup accepts only this repository dev merge commit and retries a late link', async () => {
+  const sha = 'a'.repeat(40);
+  const calls = [];
+  const slept = [];
+  const responses = [
+    [],
+    [
+      {
+        number: 41,
+        merged_at: 'now',
+        merge_commit_sha: sha,
+        base: { ref: 'dev', repo: { full_name: 'Owner/Repo' } },
+      },
+      {
+        number: 42,
+        merged_at: null,
+        merge_commit_sha: sha,
+        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
+      },
+      {
+        number: 43,
+        merged_at: 'now',
+        merge_commit_sha: 'b'.repeat(40),
+        base: { ref: 'dev', repo: { full_name: 'owner/repo' } },
+      },
+      {
+        number: 44,
+        merged_at: 'now',
+        merge_commit_sha: sha,
+        base: { ref: 'main', repo: { full_name: 'owner/repo' } },
+      },
+      {
+        number: 45,
+        merged_at: 'now',
+        merge_commit_sha: sha,
+        base: { ref: 'dev', repo: { full_name: 'fork/repo' } },
+      },
+    ],
+  ];
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    sleep: async (ms) => slept.push(ms),
+    async request(url, init) {
+      calls.push(`${init.method} ${new URL(url).pathname}`);
+      return Response.json(responses.shift());
+    },
+  });
+  assert.deepEqual(await github.mergedPulls(sha, 'dev'), [41]);
+  assert.deepEqual(calls, [
+    `GET /repos/owner/repo/commits/${sha}/pulls`,
+    `GET /repos/owner/repo/commits/${sha}/pulls`,
+  ]);
+  assert.deepEqual(slept, [3000]);
+});
+
+test('a dev push wakes dependents for each merged PR commit and ignores other pushes', async () => {
+  const first = 'a'.repeat(40);
+  const second = 'b'.repeat(40);
+  const woken = [];
+  const github = {
+    async mergedPulls(sha, base) {
+      assert.equal(base, 'dev');
+      return sha === first ? [51] : sha === second ? [52] : [];
+    },
+    async closingIssues(number, sha, base) {
+      woken.push({ number, sha, base });
+      return [];
+    },
+  };
+  await wakeDependentsAfterPush(
+    github,
+    { ref: 'refs/heads/main', after: first, commits: [{ id: first }] },
+    'dev',
+  );
+  await wakeDependentsAfterPush(
+    github,
+    { ref: 'refs/heads/dev', deleted: true, after: first, commits: [] },
+    'dev',
+  );
+  await wakeDependentsAfterPush(
+    github,
+    { ref: 'refs/heads/dev', forced: true, after: first, commits: [] },
+    'dev',
+  );
+  assert.deepEqual(woken, []);
+  await wakeDependentsAfterPush(
+    github,
+    {
+      ref: 'refs/heads/dev',
+      after: second,
+      commits: [{ id: first }, { id: 'not-a-sha' }, { id: second }],
+    },
+    'dev',
+  );
+  assert.deepEqual(woken, [
+    { number: 51, sha: first, base: 'dev' },
+    { number: 52, sha: second, base: 'dev' },
+  ]);
+});
+
+test('a queued execution cannot dispatch a dependent after the default branch changes', async () => {
+  const requests = [];
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    expectedDefaultBranch: 'dev',
+    async request(url, options) {
+      requests.push(options.method);
+      return Response.json({ default_branch: 'main' });
+    },
+  });
+  await assert.rejects(
+    github.dispatchDependencyResume(4, 'dev', 'reservation'),
+    /기본 브랜치가 바뀌어/,
+  );
+  assert.deepEqual(requests, ['GET']);
+});
+
+test('main recognizes a historical dev dependency only when the exact merge is included', async () => {
+  const sha = 'a'.repeat(40);
+  let comparison = 'diverged';
+  const github = createGitHub({
+    repository: 'owner/repo',
+    token: 'workflow-token',
+    async request(url) {
+      if (url.endsWith('/graphql'))
+        return Response.json({
+          data: {
+            repository: {
+              issue: {
+                closedByPullRequestsReferences: {
+                  nodes: [
+                    {
+                      merged: true,
+                      baseRefName: 'dev',
+                      baseRepository: { nameWithOwner: 'owner/repo' },
+                      mergeCommit: { oid: sha },
+                    },
+                  ],
+                  pageInfo: { hasNextPage: false },
+                },
+              },
+            },
+          },
+        });
+      assert.ok(url.endsWith(`/compare/${sha}...main`));
+      return Response.json({ status: comparison });
+    },
+  });
+  assert.equal(await github.hasMergedClosingPull(4, 'main'), false);
+  comparison = 'ahead';
+  assert.equal(await github.hasMergedClosingPull(4, 'main'), true);
 });

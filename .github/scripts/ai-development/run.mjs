@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { config } from './config.mjs';
+import { automationBase, config as defaults } from './config.mjs';
 import { createGitHub, checkRequiredCI } from './github.mjs';
 import { createModels } from './models.mjs';
 import { createWorkspace, EditConflict, resolveEdits } from './workspace.mjs';
@@ -9,7 +9,7 @@ import {
   pipelineExitCode,
   reconcile,
   runPipeline,
-  wakeDependents,
+  wakeDependentsAfterPush,
 } from './engine.mjs';
 
 const system = `사용자가 승인한 소프트웨어 개발 작업을 수행합니다.
@@ -40,14 +40,15 @@ const reviewInstructions = `
 파일을 수정하지 않는 독립 리뷰어 역할입니다. 항상 read_diff와 관련 파일을 확인하세요. 이슈를 기준으로
 PR 전체의 정확성, 회귀, 테스트, 경계 사례, 방어적 보안, 성능, 범위와 저장소 규칙 준수 여부를 검토하세요.
 주관적인 스타일 변경을 요구하지 마세요. UI 변경 시 기존 UI 테스트를 읽고 관련 테스트 범위가 유지됐는지 확인하세요.
-이 PR에서 생긴 실질적인 결함만 한 건씩 지적하세요. 각 지적에는 파일, 줄 번호, 결함, 영향, 근거와 수정 방향을 포함하세요.
+완료 조건 위반, 확인된 회귀, 보안 또는 데이터 손실 위험처럼 머지를 막는 결함만 findings에 기록하세요.
+머지를 막지 않는 참고 의견은 summary에 적으세요. 각 차단 지적에는 파일, 줄 번호, 결함, 영향, 근거와 수정 방향을 포함하세요.
 검증 범위의 한계를 요약하고, 이전 수정에서 지적한 결함이 반복되면 같은 표현으로 설명하세요.
-요약은 900자 이내로 작성하고, 실질적인 지적은 심각한 순서로 최대 6건까지 보고하세요. 각 지적의 줄 번호는
+요약은 900자 이내로 작성하고, 차단 지적은 심각한 순서로 최대 6건까지 보고하세요. 각 지적의 줄 번호는
 양의 정수여야 하며, 텍스트 필드는 각각 비어 있지 않고 350자 이하여야 합니다.
 제공된 diff 첫 페이지를 활용하고 같은 페이지를 반복해서 읽지 마세요. 변경된 부분을 먼저 보고, 잠재적인 문제를
 확인하는 데 필요한 소스만 찾아보세요. 남은 요청 횟수 안에 리뷰를 끝낼 수 없으면 needs_human을 반환하고
 확인하지 못한 사항을 설명하세요.
-지적이 없으면 pass를, 실질적인 지적이 있으면 changes_requested를 반환하세요. 요구사항이 충분히 명확하지
+차단 지적이 없으면 pass를, 차단 지적이 있으면 changes_requested를 반환하세요. 요구사항이 충분히 명확하지
 않거나 판단에 필요한 근거가 부족하면 needs_human을 반환하세요. 파일을 수정하지 마세요.`;
 
 function issueContext(issue, state, extra = {}) {
@@ -167,31 +168,29 @@ async function main() {
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '') || !env.GH_TOKEN)
     throw new Error('워크플로 저장소 또는 GitHub 인증을 확인할 수 없습니다.');
+  if (event.repository?.full_name !== repository) return;
+  const metadata = createGitHub({ repository, token: env.GH_TOKEN });
+  const base = automationBase(
+    event.repository.default_branch ||
+      (await metadata.repositoryDefaultBranch()),
+  );
+  if (env.GITHUB_REF !== `refs/heads/${base}`) return;
+  const config = { ...defaults, base };
   const github = createGitHub({
     repository,
     token: env.GH_TOKEN,
     publishingToken: env.AI_AUTOMATION_TOKEN,
+    expectedDefaultBranch: base,
   });
+  await github.assertDefaultBranch();
   if (process.argv[2] === '--wake-dependents') {
-    const pr = event.pull_request;
     if (
-      env.GITHUB_EVENT_NAME === 'pull_request_target' &&
-      env.GITHUB_REF === `refs/heads/${config.base}` &&
-      event.action === 'closed' &&
-      event.repository?.full_name === repository &&
-      event.repository.default_branch === config.base &&
-      pr?.merged === true &&
-      pr.base?.ref === config.base &&
-      pr.base.repo?.full_name === repository &&
-      Number.isSafeInteger(pr.number) &&
-      pr.number > 0 &&
-      /^[a-f0-9]{40}$/.test(pr.merge_commit_sha || '')
+      env.GITHUB_EVENT_NAME === 'push' &&
+      /^[a-f0-9]{40}$/.test(env.GITHUB_SHA || '') &&
+      env.GITHUB_SHA === event.after &&
+      event.ref === env.GITHUB_REF
     )
-      await wakeDependents(
-        github,
-        { number: pr.number, sha: pr.merge_commit_sha },
-        config.base,
-      );
+      await wakeDependentsAfterPush(github, event, config.base);
     return;
   }
   if (process.argv[2] === '--reconcile') {
@@ -237,11 +236,6 @@ async function main() {
     return;
   }
 
-  if (
-    env.GITHUB_REF !== `refs/heads/${config.base}` ||
-    event.repository?.default_branch !== config.base
-  )
-    throw new Error('자동 개발은 저장소의 기본 dev 브랜치에서만 실행됩니다.');
   const resume = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   if (
     !resume &&

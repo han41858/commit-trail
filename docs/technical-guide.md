@@ -203,6 +203,11 @@ Vercel Git Integration은 작업 브랜치에 푸시하면 프리뷰를 빌드�
 `main` PR의 필수 검사는 머지를 제어할 뿐, 머지 후 검사까지 Production 도메인 반영을 보류하려면 별도의
 Vercel Deployment Checks가 필요하다.
 
+Actions의 표시 이름은 한국어를 우선한다. 워크플로 파일명·Job ID·환경 변수와 필수 검사 **Test and build**의
+이름은 기존 연동에 사용한다. 기존 **AI development** 실행은 재실행될 수 있으므로 예전 이름도 중단 복구와
+실행 제목 판별에서 지원한다. 옛 이름의 실행을 재개하거나 재실행할 필요가 없어졌을 때 두 호환 경로를 함께 검토한다. 앱의
+Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 실행 이름은 GitHub가 반환한 그대로 표시한다.
+
 ### 요청형 PR 프리뷰
 
 화면 배치, 그래프 렌더링, PWA처럼 머지 전에 실제 브라우저에서 확인할 변경은 Issue에 `preview` 라벨을 붙인다.
@@ -217,12 +222,12 @@ Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.c
 Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실패를 표시한다. 제한 시간까지 유효한 배포 상태를
 확인하지 못하면 PR 검사에서 조치가 필요하다고 표시한다. 서로 다른 HEAD의 확인 작업은 독립적으로 실행된다.
 
-배포가 늦어 검사 시간이 끝났다면 Vercel에서 해당 커밋의 프리뷰 상태를 확인한 뒤 **Vercel Preview → Run workflow**에서
+배포가 늦어 검사 시간이 끝났다면 Vercel에서 해당 커밋의 프리뷰 상태를 확인한 뒤 **Vercel 프리뷰 배포 → Run workflow**에서
 `dev`와 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `dev`를
 작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
 
 PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
-**AI development → Run workflow**에서 `dev`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
+**AI 자동 개발 → Run workflow**에서 `dev`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
 자동 머지를 재개한다. 커밋이 바뀌면 프리뷰와 확인을 다시 거친다.
 
 이 방식으로 전환한 뒤 이전 워크플로에서만 쓰던 `vercel-preview` Environment 설정을 정리할 수 있다. 다른
@@ -254,7 +259,7 @@ push 검증을 유지한다. 저장소의 JSON을 변경해도 GitHub에서 활�
 이 상태는 `manual_policy_merge` 사유를 기록하고 실행을 정상 종료한다. 머지 후 기존 후속 워크플로가 PR과
 Issue 종료를 확인해 상태를 갱신한다. 후속 처리가 누락되면 기존 Issue 번호로 수동 재개해 종료만 확인할 수 있다.
 
-저장소 쓰기 권한자가 열린 Issue에 실행 라벨 하나를 추가하면 기본 브랜치 `dev`에서 `AI development`가 GitHub
+저장소 쓰기 권한자가 열린 Issue에 실행 라벨 하나를 추가하면 기본 브랜치 `dev`에서 `AI 자동 개발`이 GitHub
 호스팅 Ubuntu 러너로 실행한다. 필요한 라벨은 저장소에 미리 만든다. 실행 라벨이 여러 개면 시작하지 않는다.
 
 - `ai:develop` 또는 `ai:develop:codex`: OpenAI Codex가 개발하고 Anthropic Claude가 리뷰한다.
@@ -322,15 +327,17 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 해결한 뒤 기존 번호로 [수동 재개](#중단과-수동-재개)한다. 교차 리뷰를 통과했더라도 병합 직전에 의존성을
 다시 확인한다.
 
-선행 PR이 `dev`에 머지되면 **AI development merge follow-up**이 GitHub에서 연결된 Issue와 실제 머지를
-확인한다. 사람이 정책 변경 PR을 머지한 경우 Issue 종료도 확인한다. 의존성 때문에 멈춘 열린 후속 Issue에 대해
+선행 PR이 `dev`에 머지되면 **AI 개발 선행 작업 확인**이 보호된 `dev`의 push에서 실행된다. 쓰기
+권한을 가진 작업은 그 push의 정확한 커밋에서만 코드를 읽는다. GitHub API로 push에 포함된 SHA와 같은 저장소의
+`dev` 대상 PR의 실제 머지 커밋을 대조하고, 연결된 Issue를 확인한다.
+사람이 정책 변경 PR을 머지한 경우 Issue 종료도 확인한다. 의존성 때문에 멈춘 열린 후속 Issue에 대해
 모든 선행 PR의 머지와 실행 라벨을 다시 확인한 뒤
 기존 큐에 재개를 예약한다. `ai:stop`을 붙인 Issue는 예약하지 않는다. 중복 이벤트는 저장된 예약을 재사용하며
 수동 재개가 먼저 시작되면 대기 중인 자동 예약은 실행하지 않는다.
 예약 결과가 불명확하거나 선행 관계를 확인하지 못하면 이슈 상태와 Actions 실행을 확인하고 필요할 때 수동으로 재개한다.
 이 기능을 도입하기 전에 멈춘 Issue는 기존 번호로 수동 재개해 대기 상태를 한 번 갱신한다.
 
-`AI development CI follow-up`은 `ai/issue-*` 브랜치에서 완료된 같은 저장소의 PR CI를 받는다.
+`AI 개발 CI 후속 처리`는 `ai/issue-*` 브랜치에서 완료된 같은 저장소의 PR CI를 받는다.
 후속 job은 스크립트에서 작업 브랜치 이름과 Issue 번호를 검증한 뒤 상태를 읽는다.
 이미 리뷰를 통과해 CI를 기다리는 **같은 Issue의 같은 HEAD**만 이어서 처리한다. 다른 머지로 `dev`가 바뀌었다면
 취소 이외의 완료 이벤트를 처리하는 후속 작업은 Issue에 `recovering_base` 상태를 기록하고 기존 개발 워크플로에 복구를
@@ -350,7 +357,7 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
   먼저 기록한다. GitHub가 기준 병합을 거부한 충돌, 기준 이력 재작성, 수동 변경, 불확실한 게시·리뷰 결과는
   사람이 확인한다. 개발 모델의 정확한 편집 적용·격리 검증 재시도는 기존 절차를 따른다.
 
-`AI development interruption recovery`는 `dev`에서 완료된 `AI development`의 중단 상태를 정리한다. 성공·스킵한 실행에는
+`AI 개발 중단 복구`는 `dev`에서 완료된 `AI 자동 개발`의 중단 상태를 정리한다. 성공·스킵한 실행에는
 정리 러너를 할당하지 않는다. 일반 PR과 `dev`·`main` push CI는 AI CI 후속 워크플로를 시작하지 않는다.
 `workflow_run`은 트리거에서 결론을 거를 수 없으므로 관련 AI 실행에 스킵 기록은 남을 수 있다.
 
@@ -436,7 +443,7 @@ Issue에 `ai:stop`을 붙이면 컨트롤러가 다음 상태 점검에서 멈�
 1. 중단 댓글, 상태 댓글의 상세 사유, 필요한 경우 PR 지적 사항과 Actions 로그를 확인한다. 권한·격리 설정·CI 승인
    등 보고된 원인을 먼저 해결한다. 컨트롤러 수정이 필요하면 그 변경을 먼저 `dev`에 반영한다.
 2. Issue가 닫혔다면 다시 열고 `ai:stop`을 제거한다. 처음 승인한 개발 역할과 일치하는 실행 라벨 하나를 확인한다.
-   **Actions → AI development → Run workflow**에서 **dev**와 기존 Issue 번호를 입력한다. 실행 라벨만 붙이는
+   **Actions → AI 자동 개발 → Run workflow**에서 **dev**와 기존 Issue 번호를 입력한다. 실행 라벨만 붙이는
    동작은 이후 수동 재개를 대신하지 않는다.
 3. 자동화는 원래 역할과 작업 브랜치·PR을 재사용하며 Issue 제목·본문 및 PR·HEAD의 동시 변경이나 닫힌 PR을
    확인한다. 요청 자체를 바꾸려면 새 Issue를 사용한다. 기준 변경 복구 한도는 같은 Issue를 재개해도 유지된다.
@@ -450,9 +457,37 @@ Issue에 `ai:stop`을 붙이면 컨트롤러가 다음 상태 점검에서 멈�
 편집 원문이 없거나 여러 곳에 일치하면 파일과 편집 번호를 알려 개발 모델이 한 번 다시 시도한다.
 두 시도 모두 편집 적용이나 격리 검증에 실패하면 상태 댓글에 각 시도의 실패 단계를 기록한다.
 
+#### 후속 실행이 시작되지 않았을 때
+
+Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그 실행을 다시 돌리기 전에 GitHub에서 실제 상태를 확인한다.
+실패한 실행 수와 영향을 받은 PR 수를 따로 센다. 같은 PR의 여러 실행이나 머지 없이 닫힌 PR을 누락 건수에 합산하지 않는다.
+
+1. PR이 이 저장소의 `dev`에 머지됐는지와 머지 SHA를 확인한다. 연결 이슈의 실제 종료 상태, 후속 이슈의 **Blocked by** 관계, 각 이슈의 구조화된 자동 개발 상태를 대조한다.
+2. 워크플로의 트리거를 고칠 때는 이벤트를 받는 워크플로 정의와 체크아웃할 코드의 출처를 각각 확인한다. 쓰기 권한이 있는 작업은 보호된 브랜치의 검증된 코드에서 실행한다. 같은 저장소 PR과 포크 PR의 이벤트·권한 경계도 확인한다.
+3. 완료한 머지와 이슈 종료는 그대로 인정한다. 재개 조건을 충족한 열린 이슈가 있으면 기존 번호로 누락된 단계만 재개한다. 수동으로 완료된 작업에 교차 리뷰나 필수 CI 검증을 소급 기록하지 않는다.
+
+#### main 단일 브랜치 전환
+
+[#280](https://github.com/han41858/commit-trail/issues/280)의 준비 단계에서는 기본 브랜치가 `dev`인 경우 기존 승격
+경로를 유지한다. 자동화는 기본 브랜치가 `dev` 또는 `main`임을 확인하고 현재 GitHub 기본 브랜치와 실행 기준이
+다르면 쓰기 작업을 중단한다. 전환 준비 PR은 `dev`에 머지한 뒤 기존 방식으로 `main`에 승격한다.
+
+1. 진행 중인 자동화와 기존 PR을 정리하고 새 자동 개발을 동결한다. 마지막 승격 후 `dev` HEAD가 `main`에 포함됐는지 확인한다.
+2. GitHub 기본 브랜치와 `ai-development` 허용 브랜치를 `main`으로 맞춘다. `main` Ruleset에서 squash와 최신
+   기준을 요구하고 필수 CI, PR 필수, 삭제 및 강제 푸시 금지를 유지한다. Vercel의 Production 대상은 `main`이다.
+3. 기존 이슈의 승인이나 복구 예약을 옮기기 전에 실제 대상과 HEAD를 검토한다. 과거 `dev`로 머지된 선행 PR은 그
+   머지 SHA가 `main`에 포함될 때 의존성 조건에 사용한다.
+4. PR의 리뷰·CI·프리뷰 승인, 자동 머지·종료·후속 재개와 중단 복구, 같은 `main` SHA의 운영 배포·릴리스를 각각 확인한다.
+
+호환 코드와 `dev`가 남아 있는 동안에는 전환을 동결하고 이전 기본 브랜치·Environment·Ruleset 설정을 복원할 수
+있다. 전환 이후의 커밋을 `dev`에 보존해야 한다면 이력과 보호 규칙을 확인한 뒤 fast-forward 경로를 별도로 정한다.
+이미 운영에 반영된 배포는 이전 정상 배포 또는 검증한 revert로 복구한다.
+
 #### AI 자동화 변경 검토
 
-영향받는 경로의 구현·설정과 테스트를 함께 확인한다.
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/05df3cdedefae8e64688c88d42454faae873be76/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/05df3cdedefae8e64688c88d42454faae873be76/docs/ai-automation-checklist.md)를
+참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
 - 재실행 후에도 모델·복구 한도와 실행 상태가 유지되며, 중복 이벤트나 게시 응답 유실로 작업을 반복하지 않는가.
@@ -505,7 +540,7 @@ Production은 Git 연동으로 배포한다. 수동 CLI 배포는 명시적인 �
 ### Production 릴리즈 발행과 정리
 
 `main`에만 있는 `.github/workflows/production-release.yml`의 **Production release**가 `deployment_status`를
-받아 같은 커밋의 `.github/workflows/release.yml`을 호출한다. 공유 워크플로는 수동 **Production release recovery**도
+받아 같은 커밋의 `.github/workflows/release.yml`을 호출한다. 공유 워크플로는 수동 **프로덕션 릴리스 복구**도
 제공한다. `dev`와 그 작업 브랜치의 `release.yml`에는 배포 상태 트리거가 없으므로 Preview 이벤트로 새 스킵 실행을
 만들지 않는다. 과거 실행 기록은 유지한다. 공유 워크플로와 릴리즈 로직의 변경도 `dev`를 거쳐 승격하며, CI 자동화
 테스트는 진입점이 `dev`에 없고 `main`에 있어야 한다는 규칙을 검사한다.
@@ -543,7 +578,7 @@ Preview나 실패한 배포는 발행하지 않는다. 같은 커밋의 반복 �
 - 새 릴리즈 발행에 실패하면 기존 릴리즈를 건드리지 않는다. 정리 실패는 오류로 보고하고, 같은 배포를 재시도하면
   새 태그나 릴리즈를 더 만들지 않고 정리를 이어간다. 수동 dry run에서는 삭제하지 않는다.
 
-이벤트 누락을 확인하거나 재처리하려면 기본 브랜치 `dev`에서 **Production release recovery**의 **Run workflow**를
+이벤트 누락을 확인하거나 재처리하려면 기본 브랜치 `dev`에서 **프로덕션 릴리스 복구**의 **Run workflow**를
 열고 GitHub deployment ID를 `deployment_id`에 입력한다. `dry_run` 기본값은 `true`이며 태그나 릴리즈를 변경하지
 않는다. 검증을 마친 성공 Production 배포를 실제 발행할 때만 이를 끈다. Preview ID는 검증 단계에서 건너뛰며 과거
 배포를 자동으로 소급 발행하지 않는다.

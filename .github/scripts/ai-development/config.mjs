@@ -38,3 +38,9 @@ export const agents = {
   codex: { name: 'Codex', email: 'noreply@openai.com' },
   claude: { name: 'Claude', email: 'noreply@anthropic.com' },
 };
+
+export function automationBase(branch) {
+  if (branch !== 'dev' && branch !== 'main')
+    throw new Error('자동화 기본 브랜치는 dev 또는 main이어야 합니다.');
+  return branch;
+}
