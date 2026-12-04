@@ -175,7 +175,11 @@ test('branch parameters preserve case and indexed empty positions across filteri
   );
 });
 test('share links round-trip Unicode, slash and special ref characters with no sensitive context', () => {
-  const branches = ['Feature/日本語+Fix', undefined, 'release|test'];
+  const branches = [
+    'Feature/日本語+Fix',
+    undefined,
+    'release|test&tag=RC#Build%2F',
+  ];
   const url = monitorShareURL(
     `${base}?branch=old&token=secret#context`,
     ['a/one', 'b/two', 'c/three'],
@@ -190,7 +194,7 @@ test('share links round-trip Unicode, slash and special ref characters with no s
   assert.deepEqual(new URL(url).searchParams.getAll('branch'), [
     'Feature/日本語+Fix',
     '',
-    'release|test',
+    'release|test&tag=RC#Build%2F',
   ]);
 });
 test('invalid branch values do not shift other repository selections or block valid repositories', () => {
