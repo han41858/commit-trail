@@ -1,3 +1,4 @@
+import { modelUsageFields } from './model-usage.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { agents, config } from './config.mjs';
 
@@ -264,8 +265,9 @@ async function* serverEvents(body, touch, signal) {
 }
 
 // The terminal event of a Responses stream carries the same object a non-streaming call returns.
-async function readCodexStream(events) {
+async function readCodexStream(events, observe = () => {}) {
   for await (const event of events) {
+    if (event.response) observe(event.response);
     if (event.type === 'error')
       throw streamError(
         `공급자 오류 이벤트: ${providerReason(event.error ?? event)}`,
@@ -281,7 +283,7 @@ async function readCodexStream(events) {
 }
 
 // Rebuilds the Message a non-streaming call returns from its incremental events.
-async function readClaudeStream(events) {
+async function readClaudeStream(events, observe = () => {}) {
   let message;
   const partialInputs = new Map();
   for await (const event of events) {
@@ -289,6 +291,7 @@ async function readClaudeStream(events) {
       throw streamError(`공급자 오류 이벤트: ${providerReason(event.error)}`);
     if (event.type === 'message_start') {
       message = { ...event.message, content: [] };
+      observe(message);
     } else if (!message) {
       continue;
     } else if (event.type === 'content_block_start') {
@@ -318,6 +321,7 @@ async function readClaudeStream(events) {
     } else if (event.type === 'message_delta') {
       Object.assign(message, event.delta);
       message.usage = { ...message.usage, ...event.usage };
+      observe(message);
     } else if (event.type === 'message_stop') {
       return message;
     }
@@ -332,6 +336,7 @@ export function createModels({
   request = fetch,
   sleep = wait,
   log = console.log,
+  usageTracker,
 }) {
   function verify() {
     if (!keys.codex || !keys.claude)
@@ -363,6 +368,12 @@ export function createModels({
       };
       let response;
       let rejectionReason;
+      const observed = {};
+      let complete = false;
+      const observe = (data) => {
+        if (typeof data?.model === 'string') observed.model = data.model;
+        if (data?.usage) observed.usage = modelUsageFields(data.usage);
+      };
       const timeout = AbortSignal.timeout(limits.requestTimeout);
       try {
         touch();
@@ -374,16 +385,23 @@ export function createModels({
           signal,
         });
         if (response.ok) {
+          let data;
           if (
             !response.headers.get('content-type')?.includes('text/event-stream')
-          )
-            return await response.json();
-          const events = serverEvents(response.body, touch, signal);
-          return await (isCodex
-            ? readCodexStream(events)
-            : readClaudeStream(events));
+          ) {
+            data = await response.json();
+          } else {
+            const events = serverEvents(response.body, touch, signal);
+            data = await (isCodex
+              ? readCodexStream(events, observe)
+              : readClaudeStream(events, observe));
+          }
+          observe(data);
+          complete = true;
+          return data;
         }
         const payload = await response.json().catch(() => null);
+        observe(payload);
         rejectionReason =
           providerReason(payload?.error) + providerField(payload?.error);
       } catch (error) {
@@ -403,6 +421,19 @@ export function createModels({
         );
       } finally {
         clearTimeout(timer);
+        usageTracker?.record({
+          agent,
+          mode,
+          requestedModel: body.model,
+          responseModel: observed.model,
+          usage: observed.usage,
+          complete,
+          httpStatus: response?.status,
+          turn,
+          requireResult:
+            body.tool_choice === 'none' || body.tool_choice?.type === 'none',
+          attempt: attempt + 1,
+        });
       }
       const status = response.status;
       const retryAfter = response.headers.get('retry-after');
@@ -521,11 +552,7 @@ export function createModels({
           );
           throw error;
         });
-        const usage = Object.fromEntries(
-          Object.entries(data.usage ?? {}).filter(
-            ([, count]) => typeof count === 'number',
-          ),
-        );
+        const usage = modelUsageFields(data.usage);
         log(
           JSON.stringify({
             agent,

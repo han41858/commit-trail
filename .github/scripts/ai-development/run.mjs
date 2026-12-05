@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createModelUsageTracker } from './model-usage.mjs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { automationBase, config as defaults } from './config.mjs';
 import { createGitHub, checkRequiredCI } from './github.mjs';
 import { createModels } from './models.mjs';
@@ -162,7 +163,7 @@ async function review(
   });
 }
 
-async function main() {
+async function main(usageTracker) {
   const env = process.env;
   const repository = env.GITHUB_REPOSITORY;
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
@@ -281,6 +282,7 @@ async function main() {
   }
 
   const models = createModels({
+    usageTracker,
     keys: { codex: env.OPENAI_API_KEY, claude: env.ANTHROPIC_API_KEY },
     modelNames: config.models,
   });
@@ -329,8 +331,19 @@ async function main() {
 }
 
 if (import.meta.main) {
-  main().catch((error) => {
+  const usageTracker = createModelUsageTracker();
+  try {
+    await main(usageTracker);
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  } finally {
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      try {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, usageTracker.summary());
+      } catch {
+        console.warn('모델 사용량 실행 요약을 기록하지 못했습니다.');
+      }
+    }
+  }
 }
