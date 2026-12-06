@@ -8,8 +8,8 @@ export function visibleGraphEdges(
   positions: ReadonlyMap<string, { x: number; y: number }>,
   spine: ReadonlySet<string>,
   reverse: boolean,
-  top: number,
-  bottom: number,
+  top = -Infinity,
+  bottom = Infinity,
 ) {
   const edges = [];
   for (const commit of commits) {

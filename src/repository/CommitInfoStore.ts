@@ -37,6 +37,10 @@ const empty = (): InfoSnapshot => ({
   more: false,
   retryAt: 0,
 });
+// About twelve full API pages of cold Actions records per pane. A job row,
+// run or lookup membership each consumes budget; protected data is additional.
+export const COLD_ACTION_RECORD_LIMIT = 1200;
+
 export class CommitInfoStore {
   private state = empty();
   private listeners = new Set<() => void>();
@@ -51,6 +55,7 @@ export class CommitInfoStore {
   };
   private scanning = { tags: false, releases: false };
   private loadedPages = { tags: 1, releases: 1 };
+  private catalogEnd = { tags: Infinity, releases: Infinity };
   private recentRuns = new Set<number>();
   private releaseRefs = new Map<string, { revision: number; sha: string }>();
   private next: Record<Kind, number> = { tags: 1, releases: 1, actions: 1 };
@@ -82,7 +87,80 @@ export class CommitInfoStore {
     };
   };
   getSnapshot = () => this.state;
+  private removeRun(id: number) {
+    this.runs.delete(id);
+    this.jobs.delete(id);
+    this.recentRuns.delete(id);
+    const run = `run:${id}`,
+      jobs = `jobs:${id}`;
+    if (run in this.state.errors || jobs in this.state.errors) {
+      const errors = { ...this.state.errors };
+      delete errors[run];
+      delete errors[jobs];
+      this.state = { ...this.state, errors };
+    }
+  }
+  private trimActions() {
+    let total = this.runs.size + this.checked.size + this.lookupNext.size;
+    for (const jobs of this.jobs.values()) total += 1 + jobs.jobs.length;
+    for (const seen of this.lookupSeen.values()) total += 1 + seen.size;
+    if (total <= COLD_ACTION_RECORD_LIMIT) return false;
+
+    const keep = new Set([
+      this.selected,
+      ...this.visible,
+      ...this.lookups.keys(),
+    ]);
+    const pendingJobs = new Set<number>();
+    for (const key of this.jobRequests.keys())
+      pendingJobs.add(Number(key.split(':', 1)[0]));
+    for (const run of this.runs.values())
+      if (
+        activeRun(run) ||
+        this.recentRuns.has(run.id) ||
+        pendingJobs.has(run.id)
+      )
+        keep.add(run.head_sha);
+
+    // Evict whole SHA groups, in insertion order, rather than keeping a
+    // misleading subset of a commit's runs or resuming with a missing prefix.
+    const cold = new Map<string, { cost: number; ids: number[] }>();
+    let records = 0;
+    const add = (sha: string, cost: number, id?: number) => {
+      if (keep.has(sha)) return;
+      let group = cold.get(sha);
+      if (!group) {
+        group = { cost: 0, ids: [] };
+        cold.set(sha, group);
+      }
+      group.cost += cost;
+      records += cost;
+      if (id !== undefined) group.ids.push(id);
+    };
+    for (const sha of this.checked) {
+      // Negative lookups consume budget too, but need not displace run data first.
+      if (!keep.has(sha)) add(sha, 1);
+    }
+    for (const run of this.runs.values()) {
+      const jobs = this.jobs.get(run.id);
+      add(run.head_sha, 1 + (jobs ? 1 + jobs.jobs.length : 0), run.id);
+    }
+    for (const [sha, seen] of this.lookupSeen) add(sha, 1 + seen.size);
+    for (const sha of this.lookupNext.keys()) add(sha, 1);
+    let changed = false;
+    for (const [sha, group] of cold) {
+      if (records <= COLD_ACTION_RECORD_LIMIT) break;
+      for (const id of group.ids) this.removeRun(id);
+      this.checked.delete(sha);
+      this.lookupNext.delete(sha);
+      this.lookupSeen.delete(sha);
+      records -= group.cost;
+      changed = true;
+    }
+    return changed;
+  }
   private publish() {
+    this.trimActions();
     const fingerprint = JSON.stringify([
       [...this.tags],
       [...this.releases],
@@ -164,6 +242,7 @@ export class CommitInfoStore {
     this.seenCatalog = { tags: new Set(), releases: new Set() };
     this.scanning = { tags: false, releases: false };
     this.loadedPages = { tags: 1, releases: 1 };
+    this.catalogEnd = { tags: Infinity, releases: Infinity };
     this.recentRuns.clear();
     this.releaseRefs.clear();
     this.next = { tags: 1, releases: 1, actions: 1 };
@@ -184,7 +263,12 @@ export class CommitInfoStore {
         this.state = { ...this.state, errors };
       }
     } catch (error) {
-      if (!reader.controller.signal.aborted && reader === this.reader)
+      const run = /^(?:run|jobs):(\d+)$/.exec(kind);
+      if (
+        !reader.controller.signal.aborted &&
+        reader === this.reader &&
+        (!run || this.runs.has(Number(run[1])))
+      )
         this.state = {
           ...this.state,
           errors: {
@@ -218,6 +302,10 @@ export class CommitInfoStore {
       this.scanning[kind] = true;
     }
     for (const key of keys) this.seenCatalog[kind].add(key);
+    // Release responses beyond a catalog's new end without forgetting how far
+    // the user previously loaded (the catalog can grow again).
+    if (!next) this.catalogEnd[kind] = page;
+    else if (page >= this.catalogEnd[kind]) this.catalogEnd[kind] = Infinity;
     if (!next && this.scanning[kind]) {
       if (kind === 'tags') {
         for (const key of this.tags.keys())
@@ -266,10 +354,13 @@ export class CommitInfoStore {
       path = kind === 'actions' ? `${base}/actions/runs` : `${base}/${kind}`;
     if (kind !== 'actions')
       this.loadedPages[kind] = Math.max(this.loadedPages[kind], page);
+    // All loaded catalog pages and the first Actions page recur in refreshes.
+    const retain = () =>
+      kind === 'actions' ? page === 1 : page <= this.catalogEnd[kind];
     if (kind === 'tags') {
       const result = await reader.get<
         { name: string; commit: { sha: string } }[]
-      >(`${path}?per_page=100&page=${page}`, false, cycle);
+      >(`${path}?per_page=100&page=${page}`, false, cycle, false, retain);
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data))
         throw new Error('Tag metadata is unavailable.');
@@ -288,6 +379,8 @@ export class CommitInfoStore {
         `${path}?per_page=100&page=${page}`,
         false,
         cycle,
+        false,
+        retain,
       );
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data))
@@ -307,6 +400,8 @@ export class CommitInfoStore {
         `${path}?per_page=100&page=${page}`,
         false,
         cycle,
+        false,
+        retain,
       );
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data.workflow_runs))
@@ -343,15 +438,22 @@ export class CommitInfoStore {
       (run) => activeRun(run) && !this.recentRuns.has(run.id),
     );
     await Promise.all(
-      active.map((run) =>
-        this.guard(`run:${run.id}`, reader, async () => {
+      active.map(({ id }) =>
+        this.guard(`run:${id}`, reader, async () => {
           const result = await reader.get<ActionRun>(
-            `/repos/${this.state.repo}/actions/runs/${run.id}`,
+            `/repos/${this.state.repo}/actions/runs/${id}`,
             false,
             cycle,
+            false,
+            () => {
+              const current = this.runs.get(id);
+              return (
+                !!current && activeRun(current) && !this.recentRuns.has(id)
+              );
+            },
           );
           reader.controller.signal.throwIfAborted();
-          if (result.data.id !== run.id)
+          if (result.data.id !== id)
             throw new Error('Workflow execution status is unavailable.');
           this.upsert([result.data]);
         }),
@@ -428,7 +530,9 @@ export class CommitInfoStore {
     force: boolean,
     cycle?: DebugCycle,
   ) {
-    const key = `${run.id}:${attempt(run)}`,
+    const { id } = run,
+      runAttempt = attempt(run),
+      key = `${id}:${runAttempt}`,
       pending = this.jobRequests.get(key);
     if (pending) {
       debug.cache('actions-jobs', cycle, 'shared');
@@ -446,17 +550,26 @@ export class CommitInfoStore {
       let page = resume ? old.next : 1,
         total = 0,
         next = true;
+      const retain = () => {
+        const current = this.runs.get(id);
+        return (
+          !!current && activeRun(current) && attempt(current) === runAttempt
+        );
+      };
       for (let count = 0; count < 5 && next; count++) {
         const result = await reader.get<{
           total_count: number;
           jobs: ActionJob[];
         }>(
-          `/repos/${this.state.repo}/actions/runs/${run.id}/attempts/${attempt(run)}/jobs?per_page=100&page=${page}`,
+          `/repos/${this.state.repo}/actions/runs/${id}/attempts/${runAttempt}/jobs?per_page=100&page=${page}`,
           false,
           cycle,
+          false,
+          retain,
         );
         reader.controller.signal.throwIfAborted();
-        if (attempt(this.runs.get(run.id) || run) !== attempt(run)) return;
+        const current = this.runs.get(run.id);
+        if (!current || attempt(current) !== attempt(run)) return;
         if (!Array.isArray(result.data.jobs))
           throw new Error('Workflow job information is unavailable.');
         total = result.data.total_count;
@@ -488,7 +601,11 @@ export class CommitInfoStore {
   }
   private async ensureJobs(force = false, cycle?: DebugCycle) {
     const reader = this.reader,
-      targets = [...new Set([this.selected, ...this.visible].filter(Boolean))],
+      targets = [
+        ...new Set(
+          [this.selected, ...this.visible.slice(0, 24)].filter(Boolean),
+        ),
+      ],
       tasks: Promise<void>[] = [];
     if (this.state.errors.actions) return;
     for (const sha of targets) {
@@ -507,17 +624,24 @@ export class CommitInfoStore {
     await Promise.all(tasks);
   }
   watch = (shas: string[]) => {
-    const next = [...new Set(shas)].slice(0, 24);
-    if (next.join(',') !== this.visible.join(',')) {
+    const next = [...new Set(shas)];
+    if (
+      next.length !== this.visible.length ||
+      next.some((sha, i) => sha !== this.visible[i])
+    ) {
       this.visible = next;
+      if (this.trimActions()) this.publish();
       void this.ensureJobs();
     }
   };
+  private select(sha: string) {
+    if (sha === this.selected) return false;
+    this.selected = sha;
+    this.reader.pruneRetained();
+    return true;
+  }
   clearSelection = () => {
-    if (this.selected) {
-      this.selected = '';
-      this.publish();
-    }
+    if (this.select('')) this.publish();
   };
   inspect = (
     sha: string,
@@ -525,8 +649,7 @@ export class CommitInfoStore {
     withJobs = true,
     cycle?: DebugCycle,
   ) => {
-    const changed = this.selected !== sha;
-    this.selected = sha;
+    const changed = this.select(sha);
     const pending = this.lookups.get(sha);
     if (pending) {
       debug.cache('actions-runs', cycle, 'shared');
@@ -541,16 +664,24 @@ export class CommitInfoStore {
     const reader = this.reader,
       base = `/repos/${this.state.repo}`;
     const task = this.guard('actions', reader, async () => {
+      if (force) {
+        this.checked.delete(sha);
+        this.lookupNext.delete(sha);
+      }
       if (force || !this.lookupSeen.has(sha))
         this.lookupSeen.set(sha, new Set());
       const seen = this.lookupSeen.get(sha)!;
       let next = true,
         page = force ? 1 : this.lookupNext.get(sha) || 1;
       for (let count = 0; count < 3 && next; count++, page++) {
+        // Forced refresh restarts at page one; deeper detail pages are cold.
+        const retain = page <= 3 ? () => this.selected === sha : undefined;
         const result = await reader.get<{ workflow_runs: ActionRun[] }>(
           `${base}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=100&page=${page}`,
           false,
           cycle,
+          false,
+          retain,
         );
         reader.controller.signal.throwIfAborted();
         if (!Array.isArray(result.data.workflow_runs))
@@ -561,15 +692,14 @@ export class CommitInfoStore {
         for (const run of runs) seen.add(run.id);
         this.upsert(runs);
         next = result.next;
-        this.lookupNext.set(sha, next ? page + 1 : 0);
+        if (next) this.lookupNext.set(sha, page + 1);
       }
       if (!next) {
+        this.lookupNext.delete(sha);
+        this.lookupSeen.delete(sha);
         this.checked.add(sha);
         for (const [id, run] of this.runs)
-          if (run.head_sha === sha && !seen.has(id)) {
-            this.runs.delete(id);
-            this.jobs.delete(id);
-          }
+          if (run.head_sha === sha && !seen.has(id)) this.removeRun(id);
       }
     })
       .then(async () => {
@@ -583,6 +713,7 @@ export class CommitInfoStore {
       .finally(() => {
         if (this.lookups.get(sha) === task) {
           this.lookups.delete(sha);
+          reader.pruneRetained();
           this.publish();
         }
       });
@@ -599,8 +730,7 @@ export class CommitInfoStore {
     cycle?: DebugCycle,
     idle = false,
   ): Promise<RefreshResult> => {
-    const changed = more && this.selected !== sha;
-    if (changed) this.selected = sha;
+    const changed = more && this.select(sha);
     if (this.batch) {
       debug.cache('other', cycle, 'shared');
       if (changed) this.publish();
@@ -662,6 +792,7 @@ export class CommitInfoStore {
         if (cycle && reader.controller.signal.aborted) cycle.cancelled = true;
         if (this.batch === task) {
           this.batch = null;
+          reader.pruneRetained();
           this.publish();
         }
       });

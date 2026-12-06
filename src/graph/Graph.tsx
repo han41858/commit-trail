@@ -29,6 +29,7 @@ import { measuredLayout } from '../shared/debug/measuredLayout';
 import { branchTracks, branchLabelContentBottom } from './branchLabels';
 import { graphColors } from './graphColors';
 import { dateMarkers } from './dateMarkers';
+import { graphEdgeWindow } from './graphEdgeWindow';
 import { emojify } from '../shared/emoji';
 import { scrollPosition, scrollAnchor } from './scrollPosition';
 import {
@@ -138,6 +139,7 @@ export function Graph({
   const messageHits = useRef(new Map<string, number>());
   const [view, setView] = useState({
     top: 0,
+    left: 0,
     width: containerResponsive ? 0 : window.innerWidth,
     height: window.innerHeight,
   });
@@ -150,6 +152,19 @@ export function Graph({
     document.addEventListener('visibilitychange', update);
     return () => document.removeEventListener('visibilitychange', update);
   }, []);
+  const [paneOnscreen, setPaneOnscreen] = useState(false);
+  const observePane =
+    containerResponsive && typeof IntersectionObserver !== 'undefined';
+  const paintVisible = pageVisible && (!observePane || paneOnscreen);
+  useEffect(() => {
+    if (!observePane) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      const { width, height } = entry.intersectionRect;
+      setPaneOnscreen(entry.isIntersecting && width > 0 && height > 0);
+    });
+    observer.observe(container.current!);
+    return () => observer.disconnect();
+  }, [observePane]);
   // A restored 2D context starts blank and nothing else would repaint it.
   const [contextVersion, setContextVersion] = useState(0);
   useEffect(() => {
@@ -196,10 +211,11 @@ export function Graph({
     [ordered, data.spine],
   );
   const padding = topInset;
-  const maxLane = Array.from(data.lanes.values()).reduce(
-    (a, b) => Math.max(a, b),
-    0,
-  );
+  const maxLane = useMemo(() => {
+    let max = 0;
+    for (const lane of data.lanes.values()) max = Math.max(max, lane);
+    return max;
+  }, [data.lanes]);
   const { spacing, width, branchWidth, showMessages, messageX, messageWidth } =
     graphFrame(view.width, maxLane, narrow);
   // clientWidth rounds fractional columns; an origin on the edge can hit the next column.
@@ -220,8 +236,23 @@ export function Graph({
       ),
     [ordered, data, padding, spacing, origin],
   );
+  const visibleDates = useMemo(() => {
+    let first = 0,
+      end = dates.length;
+    while (first < end) {
+      const middle = first + Math.floor((end - first) / 2);
+      if (positions.get(dates[middle].sha)!.y < view.top) first = middle + 1;
+      else end = middle;
+    }
+    while (
+      end < dates.length &&
+      positions.get(dates[end].sha)!.y <= view.top + view.height
+    )
+      end++;
+    return dates.slice(first, end);
+  }, [dates, positions, view.top, view.height]);
   const pendingActions = useMemo(() => {
-    if (!pageVisible || !info) return [];
+    if (!paintVisible || !info) return [];
     const first = Math.max(0, Math.ceil((view.top - 20) / ROW)),
       last = Math.min(
         ordered.length,
@@ -238,7 +269,7 @@ export function Graph({
         point.x <= left + view.width + 12
       );
     });
-  }, [ordered, positions, padding, view, info, pageVisible]);
+  }, [ordered, positions, padding, view, info, paintVisible]);
   const tracks = useMemo(
     () =>
       branchTracks(
@@ -257,16 +288,19 @@ export function Graph({
     () => graphHoverIndex(data.ordered, tracks, tones.paths),
     [data.ordered, tracks, tones.paths],
   );
-  const edges = useMemo(
+  const edgesInRows = useMemo(
     () =>
-      visibleGraphEdges(
-        ordered,
-        positions,
-        data.spine,
-        reverse,
-        view.top,
-        view.top + view.height,
-      ).map((edge) => {
+      graphEdgeWindow(
+        visibleGraphEdges(ordered, positions, data.spine, reverse),
+      ),
+    [ordered, positions, data.spine, reverse],
+  );
+  const edges = useMemo(() => {
+    if (!paintVisible) return [];
+    // Keep the existing halo for pointer hit testing, including touch. The
+    // paint phase uses the narrower stroked-curve window instead.
+    return edgesInRows(view.top - ROW, view.top + view.height + ROW).map(
+      (edge) => {
         const path = new Path2D();
         const middle = (edge.from.y + edge.to.y) / 2;
         path.moveTo(edge.from.x, edge.from.y);
@@ -283,17 +317,9 @@ export function Graph({
           path,
           owner: graphHoverOwner({ kind: 'edge', id: edge.id }, hoverIndex),
         };
-      }),
-    [
-      ordered,
-      positions,
-      data.spine,
-      reverse,
-      view.top,
-      view.height,
-      hoverIndex,
-    ],
-  );
+      },
+    );
+  }, [edgesInRows, view.top, view.height, hoverIndex, paintVisible]);
   const selectionFocus = useMemo(
     () =>
       pageVisible && selected
@@ -432,10 +458,14 @@ export function Graph({
   }, [showingBranchTooltip]);
   const badgeHeight = narrow ? 18 : 20,
     badgeGap = 2;
+  const badgeBottom = useMemo(
+    () => branchLabelContentBottom(tracks, badgeHeight, badgeGap),
+    [tracks, badgeHeight, badgeGap],
+  );
   const height = Math.max(
     view.height,
     ordered.length * ROW + padding + 80,
-    branchLabelContentBottom(tracks, badgeHeight, badgeGap) + 80,
+    badgeBottom + 80,
   );
   const displayNames = useMemo(
     () => branchDisplayNames(branches.map((ref) => ref.name)),
@@ -562,11 +592,12 @@ export function Graph({
     container.current!.scrollLeft = 0;
   }, [width, narrow]);
   useEffect(() => {
-    if (!onVisible || !pageVisible) return;
-    const first = Math.max(0, Math.ceil((view.top - 20) / ROW)),
-      last = Math.min(
-        ordered.length,
-        Math.floor((view.top + view.height - 48 - padding) / ROW) + 1,
+    if (!onVisible || !paintVisible || view.width <= 0 || view.height <= 0)
+      return;
+    const first = Math.max(0, Math.ceil((view.top - padding - 12) / ROW)),
+      last = Math.max(
+        first,
+        Math.floor((view.top + view.height - padding + 12) / ROW) + 1,
       );
     const el = container.current!;
     onVisible(
@@ -580,7 +611,7 @@ export function Graph({
         })
         .map((c) => c.sha),
     );
-  }, [ordered, positions, padding, view, onVisible, pageVisible]);
+  }, [ordered, positions, padding, view, onVisible, paintVisible]);
   const icons = (sha: string, x: number) =>
     commitVersionIcons(info?.get(sha), x);
   useLayoutEffect(() => {
@@ -616,7 +647,7 @@ export function Graph({
     pageVisible,
   ]);
   useEffect(() => {
-    if (!pageVisible || view.width <= 0 || view.height <= 0) return;
+    if (!paintVisible || view.width <= 0 || view.height <= 0) return;
     const ctx = canvas.current!.getContext('2d')!;
     const dpr = window.devicePixelRatio || 1;
     const pixelWidth = Math.floor(width * dpr),
@@ -636,7 +667,7 @@ export function Graph({
       padding,
       ordered,
       positions,
-      dates,
+      dates: visibleDates,
       edges,
       tones,
       tracks,
@@ -685,7 +716,7 @@ export function Graph({
     };
   }, [
     theme,
-    dates,
+    visibleDates,
     tones,
     tracks,
     padding,
@@ -706,7 +737,7 @@ export function Graph({
     reverse,
     info,
     displayNames,
-    pageVisible,
+    paintVisible,
     contextVersion,
     focus,
     opacity,
@@ -860,12 +891,14 @@ export function Graph({
           canvas.current.title = '';
           canvas.current.style.cursor = 'default';
         }
-        const top = e.currentTarget.scrollTop;
+        const { scrollTop: top, scrollLeft: left } = e.currentTarget;
         scrollTop.current = top;
         if (followingLatest.current !== null && top === followingLatest.current)
           followingLatest.current = null;
         captureFrontiers.current();
-        setView((v) => (v.top === top ? v : { ...v, top }));
+        setView((v) =>
+          v.top === top && v.left === left ? v : { ...v, top, left },
+        );
       }}
     >
       <div style={{ height, width: '100%', position: 'relative' }}>
