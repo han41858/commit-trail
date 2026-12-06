@@ -80,3 +80,41 @@ test('responses evict least-recently-used paths and hot paths still revalidate',
     globalThis.fetch = original;
   }
 });
+
+test('a shared request can retain its response until polling ends', async () => {
+  const original = fetch,
+    reader = new GitHubReader('test');
+  const validators: (string | null)[] = [];
+  let polling = true;
+  const keep = () => polling;
+  try {
+    globalThis.fetch = async (input, init) => {
+      const validator = new Headers(init?.headers).get('If-None-Match');
+      if (new URL(String(input)).pathname === '/poll')
+        validators.push(validator);
+      return validator
+        ? new Response(null, { status: 304 })
+        : new Response('[]', { headers: { ETag: '"v1"' } });
+    };
+    const first = reader.get('/poll');
+    assert.equal(reader.get('/poll', false, undefined, false, keep), first);
+    const page = await first;
+    for (let i = 0; i < GITHUB_RESPONSE_LIMIT; i++)
+      await reader.get(`/new-${i}`);
+    assert.equal(
+      await reader.get('/poll', false, undefined, false, keep),
+      page,
+    );
+    assert.deepEqual(validators, [null, '"v1"']);
+
+    polling = false;
+    reader.pruneRetained();
+    for (let i = 0; i < GITHUB_RESPONSE_LIMIT; i++)
+      await reader.get(`/old-${i}`);
+    await reader.get('/poll');
+    assert.deepEqual(validators, [null, '"v1"', null]);
+  } finally {
+    reader.cancel();
+    globalThis.fetch = original;
+  }
+});

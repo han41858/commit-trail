@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COLD_ACTION_RECORD_LIMIT, CommitInfoStore } from './CommitInfoStore';
 import { commitVersionIcons } from '../graph/graphView';
+import { GITHUB_RESPONSE_LIMIT } from '../shared/github/GitHubReader';
 const response = (data: unknown, next = false) =>
   new Response(JSON.stringify(data), {
     headers: next ? { Link: '<https://api.github.com/next>; rel="next"' } : {},
@@ -18,17 +19,23 @@ const run = (id: number, status = 'in_progress', attempt = 1, sha = 'a') => ({
   html_url: 'https://github.com/a/b/actions/runs/' + id,
 });
 async function using(
-  handler: (url: URL) => Response | undefined | Promise<Response | undefined>,
+  handler: (
+    url: URL,
+    validator: string | null,
+  ) => Response | undefined | Promise<Response | undefined>,
   check: (store: CommitInfoStore, requests: URL[]) => Promise<void>,
 ) {
   const old = fetch,
     store = new CommitInfoStore(),
     requests: URL[] = [];
   try {
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       requests.push(url);
-      const result = await handler(url);
+      const result = await handler(
+        url,
+        new Headers(init?.headers).get('If-None-Match'),
+      );
       if (result) return result;
       if (url.pathname.endsWith('/actions/runs'))
         return response({ workflow_runs: [] });
@@ -495,6 +502,95 @@ test('loaded catalog pages are revalidated when only an older tag or release cha
     },
   );
 });
+test('repeated refreshes revalidate loaded catalogs and Actions beyond the cold cache limit', async () => {
+  const pages = Math.floor(GITHUB_RESPONSE_LIMIT / 2) + 2;
+  const visibleRuns = Array.from({ length: 24 }, (_, i) =>
+    run(i + 1, 'in_progress', 1, `sha-${i + 1}`),
+  );
+  const selected = run(25, 'in_progress', 1, 'selected');
+  let recent = true;
+  const fullResponses: string[] = [];
+  await using(
+    (url, validator) => {
+      const path = url.pathname,
+        page = Number(url.searchParams.get('page')),
+        key = path + url.search;
+      let data: unknown,
+        next = false,
+        etag = `"${key}"`;
+      if (path.endsWith('/tags')) {
+        data = [{ name: `v${page}`, commit: { sha: `tag-${page}` } }];
+        next = page < pages;
+      } else if (path.endsWith('/releases')) {
+        data = [{ id: page, tag_name: `v${page}`, name: `Release ${page}` }];
+        next = page < pages;
+      } else if (path.endsWith('/actions/runs')) {
+        if (url.searchParams.has('head_sha')) {
+          data = { workflow_runs: page === 1 ? [selected] : [] };
+          next = page < 3;
+        } else {
+          data = {
+            workflow_runs: recent ? [...visibleRuns, selected] : visibleRuns,
+          };
+          etag = `"${key}-${recent}"`;
+        }
+      } else if (path.endsWith(`/actions/runs/${selected.id}`)) {
+        data = selected;
+      } else if (path.endsWith('/jobs')) {
+        const id = Number(path.split('/')[6]);
+        data = {
+          total_count: 1,
+          jobs: [{ id, run_id: id, status: 'in_progress', conclusion: null }],
+        };
+      } else return;
+      if (validator === etag) return new Response(null, { status: 304 });
+      fullResponses.push(key);
+      const result = response(data, next);
+      result.headers.set('ETag', etag);
+      return result;
+    },
+    async (store, requests) => {
+      await store.open('a/b', 'test');
+      for (let page = 2; page <= pages; page++) await store.refresh(true);
+      store.watch(visibleRuns.map((run) => run.head_sha));
+      await store.inspect(selected.head_sha);
+      recent = false;
+      await store.refresh(); // Warm the selected run's detail after it leaves page one.
+      const expected = new Set([
+        ...Array.from({ length: pages }, (_, i) => [
+          `/repos/a/b/tags?per_page=100&page=${i + 1}`,
+          `/repos/a/b/releases?per_page=100&page=${i + 1}`,
+        ]).flat(),
+        '/repos/a/b/actions/runs?per_page=100&page=1',
+        `/repos/a/b/actions/runs/${selected.id}`,
+        ...[1, 2, 3].map(
+          (page) =>
+            `/repos/a/b/actions/runs?head_sha=selected&per_page=100&page=${page}`,
+        ),
+        ...[...visibleRuns, selected].map(
+          ({ id }) =>
+            `/repos/a/b/actions/runs/${id}/attempts/1/jobs?per_page=100&page=1`,
+        ),
+      ]);
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const start = requests.length,
+          fullStart = fullResponses.length;
+        assert.equal((await store.refresh()).error, undefined);
+        const polled = requests
+          .slice(start)
+          .map((url) => url.pathname + url.search);
+        assert.equal(polled.length, expected.size);
+        assert.deepEqual(new Set(polled), expected);
+        assert.deepEqual(fullResponses.slice(fullStart), []);
+        assert.equal(
+          store.getSnapshot().bySha.get(`tag-${pages}`)?.releases.length,
+          1,
+        );
+      }
+    },
+  );
+});
+
 test('detail scrolling resumes only the selected SHA and skips finished catalogs and unrelated run pages', async () => {
   await using(
     (url) => {

@@ -20,6 +20,10 @@ export class ResponseLru<Value> {
     }
   }
 
+  delete(key: string) {
+    this.entries.delete(key);
+  }
+
   clear() {
     this.entries.clear();
   }
