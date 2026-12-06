@@ -15,6 +15,7 @@ import {
   type visibleGraphEdges,
 } from './graphView';
 import type { DateMarker } from './dateMarkers';
+import { edgeCrossesWindow } from './graphEdgeWindow';
 
 export type BranchBadge = Point & {
   width: number;
@@ -150,18 +151,38 @@ export function drawGraphCanvas(
     ctx.fillText(marker.label, dateX, y + 1, labelWidth);
   }
   ctx.restore();
+  const bottom = view.top + view.height,
+    right = Math.min(width, left + view.width);
   for (const edge of edges) {
+    const lineWidth = edge.primary ? 2.5 : 1.6,
+      margin = lineWidth / 2 + 1 / dpr;
+    if (
+      right <= left ||
+      !edgeCrossesWindow(
+        edge,
+        left - margin,
+        view.top - margin,
+        right + margin,
+        bottom + margin,
+      )
+    )
+      continue;
     ctx.globalAlpha = (edge.primary ? 0.95 : 0.65) * alpha('edges', edge.id);
     ctx.strokeStyle = colors[(tones.edges.get(edge.id) || 0) % colors.length];
-    ctx.lineWidth = edge.primary ? 2.5 : 1.6;
+    ctx.lineWidth = lineWidth;
     ctx.setLineDash(edge.dashed ? [4, 4] : []);
     ctx.stroke(edge.path);
   }
   ctx.setLineDash([]);
   const messageWidths = new Map<string, number>();
-  for (const c of ordered) {
-    const p = positions.get(c.sha)!;
-    if (p.y < view.top - ROW || p.y > view.top + view.height + ROW) continue;
+  const first = Math.max(0, Math.ceil((view.top - padding - ROW) / ROW)),
+    last = Math.min(
+      ordered.length - 1,
+      Math.floor((bottom - padding + ROW) / ROW),
+    );
+  for (let row = first; row <= last; row++) {
+    const c = ordered[row],
+      p = positions.get(c.sha)!;
     if (measure) {
       drawn++;
       if (

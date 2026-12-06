@@ -17,6 +17,7 @@ import type {
 } from '../shared/github/CommitInfo';
 import { layout, ROW, type Commit } from '../shared/model';
 import { priorityBranchNames } from '../repository/recommendations';
+import { graphEdgeWindow } from './graphEdgeWindow';
 
 const edgeCommit = (sha: string, ...parents: string[]): Commit => ({
   sha,
@@ -679,4 +680,42 @@ test('individual branch labels handle narrow bounds and Unicode without a refere
     'fix-🚀-v…',
   );
   assert.equal(branchLabelText('main', new Map(), 4), 'main');
+});
+
+test('indexed scroll windows keep long merges, dashed frontiers and hit candidate order in either direction', () => {
+  for (const count of [100, 1000, 10000]) {
+    const commits = Array.from({ length: count }, (_, i) => {
+      if (i === 0) return edgeCommit('0', '1', String(count - 1));
+      if (i === Math.floor(count / 2))
+        return edgeCommit(String(i), 'unloaded', String(i + 1));
+      return i + 1 < count
+        ? edgeCommit(String(i), String(i + 1))
+        : edgeCommit(String(i));
+    });
+    for (const reverse of [false, true]) {
+      const ordered = reverse ? [...commits].reverse() : commits,
+        positions = new Map(
+          ordered.map(({ sha }, row) => [
+            sha,
+            { x: 48 + (Number(sha) % 3) * 34, y: row * ROW },
+          ]),
+        ),
+        spine = new Set(['0']),
+        query = graphEdgeWindow(
+          visibleGraphEdges(ordered, positions, spine, reverse),
+        );
+      const middle = Math.floor(count / 2) * ROW;
+      for (const top of [0, middle, (count - 20) * ROW]) {
+        const bottom = top + 600,
+          candidates = query(top - ROW, bottom + ROW);
+        assert.deepEqual(
+          candidates,
+          visibleGraphEdges(ordered, positions, spine, reverse, top, bottom),
+        );
+        assert.ok(candidates.length < 30);
+        assert.ok(candidates.some(({ id }) => id === `0:${count - 1}`));
+        if (top === middle) assert.ok(candidates.some(({ dashed }) => dashed));
+      }
+    }
+  }
 });

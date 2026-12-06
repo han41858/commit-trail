@@ -37,6 +37,10 @@ const empty = (): InfoSnapshot => ({
   more: false,
   retryAt: 0,
 });
+// About twelve full API pages of cold Actions records per pane. A job row,
+// run or lookup membership each consumes budget; protected data is additional.
+export const COLD_ACTION_RECORD_LIMIT = 1200;
+
 export class CommitInfoStore {
   private state = empty();
   private listeners = new Set<() => void>();
@@ -82,7 +86,80 @@ export class CommitInfoStore {
     };
   };
   getSnapshot = () => this.state;
+  private removeRun(id: number) {
+    this.runs.delete(id);
+    this.jobs.delete(id);
+    this.recentRuns.delete(id);
+    const run = `run:${id}`,
+      jobs = `jobs:${id}`;
+    if (run in this.state.errors || jobs in this.state.errors) {
+      const errors = { ...this.state.errors };
+      delete errors[run];
+      delete errors[jobs];
+      this.state = { ...this.state, errors };
+    }
+  }
+  private trimActions() {
+    let total = this.runs.size + this.checked.size + this.lookupNext.size;
+    for (const jobs of this.jobs.values()) total += 1 + jobs.jobs.length;
+    for (const seen of this.lookupSeen.values()) total += 1 + seen.size;
+    if (total <= COLD_ACTION_RECORD_LIMIT) return false;
+
+    const keep = new Set([
+      this.selected,
+      ...this.visible,
+      ...this.lookups.keys(),
+    ]);
+    const pendingJobs = new Set<number>();
+    for (const key of this.jobRequests.keys())
+      pendingJobs.add(Number(key.split(':', 1)[0]));
+    for (const run of this.runs.values())
+      if (
+        activeRun(run) ||
+        this.recentRuns.has(run.id) ||
+        pendingJobs.has(run.id)
+      )
+        keep.add(run.head_sha);
+
+    // Evict whole SHA groups, in insertion order, rather than keeping a
+    // misleading subset of a commit's runs or resuming with a missing prefix.
+    const cold = new Map<string, { cost: number; ids: number[] }>();
+    let records = 0;
+    const add = (sha: string, cost: number, id?: number) => {
+      if (keep.has(sha)) return;
+      let group = cold.get(sha);
+      if (!group) {
+        group = { cost: 0, ids: [] };
+        cold.set(sha, group);
+      }
+      group.cost += cost;
+      records += cost;
+      if (id !== undefined) group.ids.push(id);
+    };
+    for (const sha of this.checked) {
+      // Negative lookups consume budget too, but need not displace run data first.
+      if (!keep.has(sha)) add(sha, 1);
+    }
+    for (const run of this.runs.values()) {
+      const jobs = this.jobs.get(run.id);
+      add(run.head_sha, 1 + (jobs ? 1 + jobs.jobs.length : 0), run.id);
+    }
+    for (const [sha, seen] of this.lookupSeen) add(sha, 1 + seen.size);
+    for (const sha of this.lookupNext.keys()) add(sha, 1);
+    let changed = false;
+    for (const [sha, group] of cold) {
+      if (records <= COLD_ACTION_RECORD_LIMIT) break;
+      for (const id of group.ids) this.removeRun(id);
+      this.checked.delete(sha);
+      this.lookupNext.delete(sha);
+      this.lookupSeen.delete(sha);
+      records -= group.cost;
+      changed = true;
+    }
+    return changed;
+  }
   private publish() {
+    this.trimActions();
     const fingerprint = JSON.stringify([
       [...this.tags],
       [...this.releases],
@@ -184,7 +261,12 @@ export class CommitInfoStore {
         this.state = { ...this.state, errors };
       }
     } catch (error) {
-      if (!reader.controller.signal.aborted && reader === this.reader)
+      const run = /^(?:run|jobs):(\d+)$/.exec(kind);
+      if (
+        !reader.controller.signal.aborted &&
+        reader === this.reader &&
+        (!run || this.runs.has(Number(run[1])))
+      )
         this.state = {
           ...this.state,
           errors: {
@@ -456,7 +538,8 @@ export class CommitInfoStore {
           cycle,
         );
         reader.controller.signal.throwIfAborted();
-        if (attempt(this.runs.get(run.id) || run) !== attempt(run)) return;
+        const current = this.runs.get(run.id);
+        if (!current || attempt(current) !== attempt(run)) return;
         if (!Array.isArray(result.data.jobs))
           throw new Error('Workflow job information is unavailable.');
         total = result.data.total_count;
@@ -488,7 +571,11 @@ export class CommitInfoStore {
   }
   private async ensureJobs(force = false, cycle?: DebugCycle) {
     const reader = this.reader,
-      targets = [...new Set([this.selected, ...this.visible].filter(Boolean))],
+      targets = [
+        ...new Set(
+          [this.selected, ...this.visible.slice(0, 24)].filter(Boolean),
+        ),
+      ],
       tasks: Promise<void>[] = [];
     if (this.state.errors.actions) return;
     for (const sha of targets) {
@@ -507,9 +594,13 @@ export class CommitInfoStore {
     await Promise.all(tasks);
   }
   watch = (shas: string[]) => {
-    const next = [...new Set(shas)].slice(0, 24);
-    if (next.join(',') !== this.visible.join(',')) {
+    const next = [...new Set(shas)];
+    if (
+      next.length !== this.visible.length ||
+      next.some((sha, i) => sha !== this.visible[i])
+    ) {
       this.visible = next;
+      if (this.trimActions()) this.publish();
       void this.ensureJobs();
     }
   };
@@ -541,6 +632,10 @@ export class CommitInfoStore {
     const reader = this.reader,
       base = `/repos/${this.state.repo}`;
     const task = this.guard('actions', reader, async () => {
+      if (force) {
+        this.checked.delete(sha);
+        this.lookupNext.delete(sha);
+      }
       if (force || !this.lookupSeen.has(sha))
         this.lookupSeen.set(sha, new Set());
       const seen = this.lookupSeen.get(sha)!;
@@ -561,15 +656,14 @@ export class CommitInfoStore {
         for (const run of runs) seen.add(run.id);
         this.upsert(runs);
         next = result.next;
-        this.lookupNext.set(sha, next ? page + 1 : 0);
+        if (next) this.lookupNext.set(sha, page + 1);
       }
       if (!next) {
+        this.lookupNext.delete(sha);
+        this.lookupSeen.delete(sha);
         this.checked.add(sha);
         for (const [id, run] of this.runs)
-          if (run.head_sha === sha && !seen.has(id)) {
-            this.runs.delete(id);
-            this.jobs.delete(id);
-          }
+          if (run.head_sha === sha && !seen.has(id)) this.removeRun(id);
       }
     })
       .then(async () => {

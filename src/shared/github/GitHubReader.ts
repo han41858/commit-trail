@@ -1,10 +1,15 @@
 import { debug, type DebugCycle } from '../debug/debug';
 import { github, GitHubError, type GitHubPage } from './api';
 import { RequestPool } from './RequestPool';
+import { ResponseLru } from './ResponseLru';
+
+// Cover hot repository/ref/catalog pages and a working set of Actions lookups
+// without keeping every 100-item page for each pane of a long-lived session.
+export const GITHUB_RESPONSE_LIMIT = 24;
 
 // Each repository/token session owns its conditional cache and cancellation scope.
 export class GitHubReader {
-  private cache = new Map<string, GitHubPage<unknown>>();
+  private cache = new ResponseLru<GitHubPage<unknown>>(GITHUB_RESPONSE_LIMIT);
   private pending = new Map<string, Promise<GitHubPage<unknown>>>();
   private pool = new RequestPool(4);
   readonly controller = new AbortController();
@@ -22,9 +27,10 @@ export class GitHubReader {
     revalidate = false,
   ): Promise<GitHubPage<T>> {
     cycle = cycle ?? debug.forSignal(this.controller.signal);
-    if (immutable && this.cache.has(path)) {
+    const cached = this.cache.get(path) as GitHubPage<T> | undefined;
+    if (immutable && cached) {
       debug.cache(path, cycle);
-      return Promise.resolve(this.cache.get(path) as GitHubPage<T>);
+      return Promise.resolve(cached);
     }
     const old = this.pending.get(path);
     if (old) {
@@ -43,15 +49,7 @@ export class GitHubReader {
     const task = this.pool
       .run(
         signal,
-        () =>
-          github<T>(
-            path,
-            this.token,
-            signal,
-            this.cache.get(path) as GitHubPage<T> | undefined,
-            cycle,
-            revalidate,
-          ),
+        () => github<T>(path, this.token, signal, cached, cycle, revalidate),
         cycle,
       )
       .then((result) => {

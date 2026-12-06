@@ -15,9 +15,13 @@ function renderer(t: TestContext) {
   });
   const clips: { x: number; width: number }[] = [];
   const badgeTexts = new Map<string, string>();
+  const strokes: Path2D[] = [];
   const context = new Proxy(
     {
       fillStyle: '',
+      stroke: (path?: Path2D) => {
+        if (path) strokes.push(path);
+      },
       fillText(text: string) {
         badgeTexts.set(text, this.fillStyle);
       },
@@ -35,12 +39,15 @@ function renderer(t: TestContext) {
       top = 100,
       names = [name],
       defaultBranch?: string,
+      edges: Parameters<typeof drawGraphCanvas>[2]['edges'] = [],
+      left = 0,
     ) => {
+      strokes.length = 0;
       badgeTexts.clear();
       const frame = graphFrame(width, maxLane, width <= 800);
       const result = drawGraphCanvas(
         context,
-        { scrollLeft: 0 } as HTMLElement,
+        { scrollLeft: left } as HTMLElement,
         {
           ...frame,
           dpr: 1,
@@ -49,7 +56,7 @@ function renderer(t: TestContext) {
           ordered: [],
           positions: new Map(),
           dates: [],
-          edges: [],
+          edges,
           tones: graphColors(
             [],
             names.map((name) => ({ name, commit: { sha: 'shared' } })),
@@ -75,7 +82,12 @@ function renderer(t: TestContext) {
         () => 1,
         false,
       );
-      return { frame, badges: result.badges, badgeTexts };
+      return {
+        frame,
+        badges: result.badges,
+        badgeTexts,
+        strokes: [...strokes],
+      };
     },
   };
 }
@@ -283,4 +295,43 @@ test('left date labels and backgrounds stay outside commit messages while lines 
   assert.equal(scrolled.texts.length, 0);
   assert.equal(scrolled.boxes.length, 0);
   assert.equal(scrolled.lines.length, scrolled.dates.length);
+});
+
+test('only paths crossing the drawing window are stroked, even with both endpoints outside', (t) => {
+  const { draw } = renderer(t);
+  const edge = (
+    id: string,
+    x: number,
+    y: number,
+    endX: number,
+    endY: number,
+  ) => ({
+    id,
+    from: { x, y },
+    to: { x: endX, y: endY },
+    primary: true,
+    dashed: false,
+    path: { id } as unknown as Path2D,
+  });
+  const cross = edge('cross', 0, 0, 500, 1000),
+    reverse = edge('reverse', 500, 1000, 0, 0),
+    boundary = edge('stroke on the left boundary', 99, 110, 99, 690),
+    edges = [
+      edge('above', 150, 70, 150, 95),
+      edge('below', 150, 710, 150, 735),
+      edge('off to the right', 450, 120, 450, 690),
+      edge('overlapping box only', 0, 690, 500, 1800),
+      cross,
+      reverse,
+      boundary,
+    ];
+  for (const width of [195, 390, 844]) {
+    const { strokes } = draw(width, 0, 100, [], undefined, edges, 100);
+    assert.deepEqual(
+      strokes,
+      width < 450
+        ? [cross.path, reverse.path, boundary.path]
+        : [edges[2].path, cross.path, reverse.path, boundary.path],
+    );
+  }
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CommitInfoStore } from './CommitInfoStore';
+import { COLD_ACTION_RECORD_LIMIT, CommitInfoStore } from './CommitInfoStore';
 import { commitVersionIcons } from '../graph/graphView';
 const response = (data: unknown, next = false) =>
   new Response(JSON.stringify(data), {
@@ -894,6 +894,83 @@ test('a lookup that finishes after details close caches its result without resto
       assert.equal(store.getSnapshot().selected, '');
       assert.equal(store.getSnapshot().bySha.has('old'), true);
       assert.equal(store.getSnapshot().checked.has('old'), true);
+    },
+  );
+});
+
+test('unique Actions waves stay bounded and evicted details start a fresh run and job lookup', async () => {
+  let wave = 0,
+    rerun = false;
+  await using(
+    (url) => {
+      if (url.pathname.endsWith('/jobs'))
+        return response({
+          total_count: 1,
+          jobs: [
+            { id: 1, run_id: 1, status: 'completed', conclusion: 'success' },
+          ],
+        });
+      if (url.pathname.endsWith('/actions/runs/1'))
+        return response(run(1, 'completed', 1, 'old'));
+      if (!url.pathname.endsWith('/actions/runs')) return;
+      const sha = url.searchParams.get('head_sha');
+      if (sha === 'old')
+        return response({
+          workflow_runs: [run(1, 'in_progress', rerun ? 2 : 1, 'old')],
+        });
+      if (sha === 'selected')
+        return response({ workflow_runs: [run(2, 'completed', 1, sha)] });
+      return response({
+        workflow_runs:
+          wave === 0
+            ? [run(1, 'in_progress', 1, 'old')]
+            : Array.from({ length: 100 }, (_, i) => {
+                const id = wave * 100 + i;
+                return run(id, 'completed', 1, `commit-${id}`);
+              }),
+      });
+    },
+    async (store, requests) => {
+      await store.open('a/b', '');
+      await store.inspect('old');
+      store.watch(['old']);
+      await store.inspect('selected');
+      for (wave = 1; wave <= 20; wave++) {
+        await store.refresh();
+        const snapshot = store.getSnapshot();
+        assert.ok(snapshot.bySha.size <= COLD_ACTION_RECORD_LIMIT + 102);
+        assert.ok(snapshot.bySha.has('old'));
+        assert.ok(snapshot.jobs.has(1));
+        assert.ok(snapshot.checked.has('selected'));
+      }
+      assert.equal(store.getSnapshot().bySha.has('commit-100'), false);
+      assert.equal(
+        store.getSnapshot().bySha.get('old')?.actions?.state,
+        'success',
+      );
+      store.watch([]);
+      const evicted = store.getSnapshot();
+      assert.equal(evicted.bySha.has('old'), false);
+      assert.equal(evicted.jobs.has(1), false);
+      assert.equal(evicted.checked.has('old'), false);
+
+      rerun = true;
+      const start = requests.length;
+      await store.inspect('old');
+      assert.equal(
+        store.getSnapshot().bySha.get('old')?.actions?.state,
+        'running',
+      );
+      assert.equal(store.getSnapshot().jobs.get(1)?.attempt, 2);
+      assert.ok(
+        requests
+          .slice(start)
+          .some(
+            (url) =>
+              url.searchParams.get('head_sha') === 'old' &&
+              url.searchParams.get('page') === '1',
+          ),
+      );
     },
   );
 });
