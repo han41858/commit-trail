@@ -13,41 +13,16 @@
 }
 .refresh-fill circle {
   stroke: var(--accent);
-  stroke-dashoffset: 100;
-  animation: refresh-sweep linear forwards;
 }
 .refresh-fill rect {
   fill: var(--accent);
-  transform-origin: center bottom;
-  transform: scaleY(0);
-  animation: refresh-rise linear forwards;
 }
 .refresh-symbol {
   position: relative;
   color: var(--text);
 }
-@keyframes refresh-sweep {
-  from {
-    stroke-dashoffset: 100;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes refresh-rise {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .refresh-fill {
     display: none;
-  }
-  .refresh-fill circle,
-  .refresh-fill rect {
-    animation: none;
   }
 }

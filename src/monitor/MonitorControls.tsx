@@ -95,7 +95,7 @@ export function MonitorControls({
           <RefreshTimer
             nextAt={nextAt}
             interval={seconds * 1000}
-            sweeping={sweeping}
+            sweeping={expanded && sweeping}
             running={monitorState.running.size > 0}
             paused={!autoRefresh || limited}
             disabled={
