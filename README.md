@@ -33,7 +33,7 @@
 - **Read the timeline** with month and day separators formatted for your locale.
 - **Stay current** with automatic updates that preserve your place while reading.
 - **Split view** puts 1–32 repositories in one row, with independent graphs and scrolling on a shared refresh schedule.
-- **See the context** with tags, releases and GitHub Actions status beside commits.
+- **See the context** with tags, releases and GitHub Actions status beside commits. In-progress rings and icons do not spin. In commit details, elapsed time pauses its updates in a background tab and catches up as soon as you return.
 - **Find repositories by owner**: enter a GitHub user or organization name to browse repositories, or keep using `owner/repo` and repository URLs directly. Public repositories and those accessible with your applied token appear together.
 - **Use it anywhere** on desktop or mobile, or install it as a PWA.
 

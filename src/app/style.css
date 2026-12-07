@@ -1332,17 +1332,6 @@ pre {
   border-left-color: transparent;
   border-bottom-color: transparent;
   border-radius: 50%;
-  animation: actions-ring-spin 1.1s linear infinite;
-}
-@keyframes actions-ring-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .actions-pending-ring {
-    animation: none;
-  }
 }
 
 .run-status {
@@ -1377,14 +1366,6 @@ pre {
 }
 .run-status-action_required {
   color: var(--warning);
-}
-.run-status-running .run-status-icon {
-  animation: actions-ring-spin 1.1s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .run-status-running .run-status-icon {
-    animation: none;
-  }
 }
 
 .actions-heading {

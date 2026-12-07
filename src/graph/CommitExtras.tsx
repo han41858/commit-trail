@@ -9,6 +9,7 @@ import {
   completedJobCount,
 } from '../shared/github/CommitInfo';
 import { ActionStatusIcon } from './ActionStatusIcon';
+import { watchActionsElapsed } from './actionsElapsedClock';
 const link = (url: string) =>
   url.startsWith('https://github.com/') ? url : '#';
 const date = (value?: string | null) =>
@@ -31,16 +32,7 @@ export function CommitExtras({
   );
   useEffect(() => {
     if (!ticking) return;
-    const update = () => {
-      if (!document.hidden) setNow(Date.now());
-    };
-    update();
-    const timer = setInterval(update, 1000);
-    document.addEventListener('visibilitychange', update);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', update);
-    };
+    return watchActionsElapsed(setNow);
   }, [ticking]);
   const elapsed = actionsElapsed(data?.runs || [], now);
   return (
