@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import './RefreshButton.css';
-import { refreshAnimationStart } from './refreshProgress';
+import { watchRefreshProgress } from './refreshProgress';
 
 type Props = {
   nextAt: number;
@@ -17,75 +17,36 @@ export function RefreshFill({
 }: Pick<Props, 'nextAt' | 'interval' | 'sweeping'> & {
   variant?: 'sweep' | 'rise';
 }) {
-  const fill = useRef<SVGSVGElement>(null);
-  const active =
-    sweeping &&
-    Number.isFinite(nextAt) &&
-    nextAt > 0 &&
-    Number.isFinite(interval) &&
-    interval > 0;
+  const [progress, setProgress] = useState(0);
   useLayoutEffect(() => {
-    if (!active) return;
-    // Align after DOM commit, rather than starting a fresh animation after a slow
-    // render. DocumentTimeline and performance.now() share the same time origin.
-    const align = () => {
-      if (document.hidden) return;
-      const animation = fill.current
-        ?.getAnimations({ subtree: true })
-        .find(
-          (animation) =>
-            animation instanceof CSSAnimation &&
-            animation.animationName === `refresh-${variant}`,
-        );
-      if (!animation) return;
-      const timelineNow = performance.now(),
-        start = refreshAnimationStart(
-          nextAt,
-          interval,
-          Date.now(),
-          timelineNow,
-        );
-      if (start !== null) animation.startTime = start;
-    };
-    align();
-    document.addEventListener('visibilitychange', align);
-    window.addEventListener('online', align);
-    return () => {
-      document.removeEventListener('visibilitychange', align);
-      window.removeEventListener('online', align);
-    };
-  }, [nextAt, interval, active, variant]);
+    if (!sweeping) return;
+    return watchRefreshProgress(nextAt, interval, setProgress);
+  }, [nextAt, interval, sweeping]);
+
+  if (!sweeping || progress === 0) return null;
   return (
     <svg
       className="refresh-fill"
-      ref={fill}
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       aria-hidden="true"
       focusable="false"
     >
-      {active &&
-        (variant === 'rise' ? (
-          <rect
-            key={`${nextAt}:${interval}`}
-            width="100"
-            height="100"
-            style={{ animationDuration: `${interval}ms` }}
-          />
-        ) : (
-          <circle
-            key={`${nextAt}:${interval}`}
-            cx="50"
-            cy="50"
-            r="50"
-            pathLength="100"
-            transform="rotate(-90 50 50)"
-            fill="none"
-            strokeWidth="100"
-            strokeDasharray="100"
-            style={{ animationDuration: `${interval}ms` }}
-          />
-        ))}
+      {variant === 'rise' ? (
+        <rect y={100 - progress} width="100" height={progress} />
+      ) : (
+        <circle
+          cx="50"
+          cy="50"
+          r="50"
+          pathLength="100"
+          transform="rotate(-90 50 50)"
+          fill="none"
+          strokeWidth="100"
+          strokeDasharray="100"
+          strokeDashoffset={100 - progress}
+        />
+      )}
     </svg>
   );
 }
