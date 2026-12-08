@@ -515,6 +515,9 @@ test('all explicitly blocked issues must have a merged main PR before a manual r
   const paused = await run();
   assert.equal(paused.status, 'needs_human');
   assert.match(paused.reason, /#12/);
+  const notice = data.notes.get('13:stop-100-1');
+  assert.match(notice, /AI 개발 대기.*자동 재개/s);
+  assert.doesNotMatch(notice, /중단|수동 재개/);
   assert.equal(data.remote, null);
   assert.equal(data.pull, null);
   assert.equal(
@@ -3041,4 +3044,16 @@ test('Draft PR recovery recognizes the previous verification text without accept
     github.matchesCreatedPull({ body: previous + '\n수동 편집' }, state),
     false,
   );
+});
+
+test('follow-up summaries direct readers to Issue state without claiming no update', () => {
+  for (const stage of ['중단 복구', '선행 작업 확인']) {
+    const summary = jobResult('owner/repo', {
+      stage,
+      run: { runId: 100, attempt: 2 },
+    });
+    assert.match(summary, /Issue 상태 변경은 진행 댓글에서 확인/);
+    assert.ok(summary.includes(stage));
+    assert.doesNotMatch(summary, /기록하지 않음|종료 확인/);
+  }
 });

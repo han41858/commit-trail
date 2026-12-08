@@ -107,14 +107,14 @@ async function notifyStop(
   issue,
   state,
   key = `stop-${state.runId}-${state.attempt}`,
+  waiting = false,
 ) {
   try {
     await github.notice(
       issue,
-      `**AI 개발 중단** · ` +
-        '`' +
-        state.status +
-        '`' +
+      (waiting
+        ? '**AI 개발 대기**'
+        : `**AI 개발 중단** · \`${state.status}\``) +
         `\n\n${state.reason}\n\n상태 댓글과 Actions 실행 ${state.runId}을 확인하세요.`,
       key,
     );
@@ -160,7 +160,12 @@ export function pipelineExitCode(state) {
   return 0;
 }
 
-class DependencyWait extends NeedsHuman {}
+class DependencyWait extends NeedsHuman {
+  constructor(message, automaticResume = false) {
+    super(message);
+    this.automaticResume = automaticResume;
+  }
+}
 class PreviewWait extends NeedsHuman {}
 class BaseChanged extends Error {}
 class CIWait extends Error {
@@ -216,6 +221,7 @@ async function requireMergedDependencies(github, issueNumber, base) {
           ? '선행 관계 또는 GitHub 조회 상태를 확인한 뒤 필요하면 수동 재개하세요.'
           : `연결된 PR이 ${base}에 머지되면 자동 재개 여부를 확인합니다.`
       }`,
+      !needsDependencyCheck,
     );
 }
 
@@ -1122,7 +1128,13 @@ export async function runPipeline({
             ? 'action_required'
             : 'automation_error'),
     );
-    await notifyStop(github, issueNumber, state);
+    await notifyStop(
+      github,
+      issueNumber,
+      state,
+      undefined,
+      error instanceof DependencyWait && error.automaticResume,
+    );
     return state;
   }
 }

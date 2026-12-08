@@ -28,7 +28,9 @@ export function jobResult(repository, { issue, state, stage, failed, run }) {
     ? '실패'
     : state
       ? executionResult(state)
-      : '이 실행에서 Issue 결과를 기록하지 않음';
+      : stage
+        ? 'Issue 상태 변경은 진행 댓글에서 확인'
+        : '이 실행에서 Issue 결과를 기록하지 않음';
   return (
     [
       '## AI 개발 실행 결과',
