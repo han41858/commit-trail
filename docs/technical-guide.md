@@ -298,9 +298,10 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
 
 #### 자동 개발 Issue 작성과 분할
 
-- Issue에 만들 동작, 적용 대상, 완료 조건과 검증 방법을 적는다. 기존 동작과 새 동작이 겹치면 구현과 회귀
+- Issue에 문제와 목표, 관찰 가능한 완료 조건, 핵심 재현·검증 방법을 적는다. 적용 범위와 유지할 동작은 검토에 필요할 때 덧붙인다. 기존 동작과 새 동작이 겹치면 구현과 회귀
   테스트를 확인한 뒤 어떤 화면·모드·호출 경로에서 무엇을 기대하는지 각각 적는다. 두 요구가 충돌하면 실행
   라벨을 붙이기 전에 우선순위를 정한다.
+- 저장 방식이나 설정을 바꾸는 Issue는 실행 승인 전에 관련 보호 지침과 설정을 확인한다. 별도 검토 PR이 필요하면 선행 작업으로 명시한다.
 - 하나의 동작과 완료 조건을 공유하면 한 Issue로 진행한다. 여러 동작을 따로 검증해야 하거나 한 번의 실행
   예산으로 감당하기 어렵다면, 각 PR이 독립적으로 검증·머지되고 중간 단계에서도 기존 사용 흐름이 동작하는
   지점에서 분할한다.
@@ -320,9 +321,7 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 `main`에 실제로 머지돼야 한다. Issue를 닫은 상태만으로는 조건을 충족하지 않는다. 같은 부모 아래에 있어도
 **Blocked by** 관계가 없으면 독립적으로 처리한다.
 
-확인되지 않은 선행 Issue가 있거나 GitHub 조회에 실패하면 `needs_human`으로 멈춘다. 상태 댓글에 적힌 사유를
-해결한 뒤 기존 번호로 [수동 재개](#중단과-수동-재개)한다. 교차 리뷰를 통과했더라도 병합 직전에 의존성을
-다시 확인한다.
+선행 PR의 머지를 기다리거나 GitHub 조회에 실패하면 `needs_human`으로 기록한다. 자동 재개가 불가능하거나 조회 실패를 해결한 뒤에는 필요에 따라 기존 번호로 [수동 재개](#중단과-수동-재개)한다. 교차 리뷰를 통과했더라도 병합 직전에 의존성을 다시 확인한다.
 
 선행 PR이 `main`에 머지되면 **AI 개발 선행 작업 확인**이 보호된 `main`의 push에서 실행된다. 쓰기
 권한을 가진 작업은 그 push의 정확한 커밋에서만 코드를 읽는다. GitHub API로 push에 포함된 SHA와 같은 저장소의
@@ -475,8 +474,12 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 
 #### AI 자동화 변경 검토
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/05df3cdedefae8e64688c88d42454faae873be76/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/05df3cdedefae8e64688c88d42454faae873be76/docs/ai-automation-checklist.md)를
+Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단계, 관련 Issue·PR·실행 시도를 먼저 보여 준다.
+Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
+기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
+
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
