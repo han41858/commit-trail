@@ -2,11 +2,13 @@ import { createModelUsageTracker } from './model-usage.mjs';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { automationBase, config as defaults } from './config.mjs';
 import { createGitHub, checkRequiredCI } from './github.mjs';
+import { jobResult } from './messages.mjs';
 import { createModels } from './models.mjs';
 import { createWorkspace, EditConflict, resolveEdits } from './workspace.mjs';
 import {
   NeedsHuman,
   executionLabels,
+  matchDevelopmentRunTitle,
   pipelineExitCode,
   reconcile,
   runPipeline,
@@ -163,7 +165,7 @@ async function review(
   });
 }
 
-async function main(usageTracker) {
+async function main(usageTracker, report) {
   const env = process.env;
   const repository = env.GITHUB_REPOSITORY;
   const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
@@ -185,6 +187,7 @@ async function main(usageTracker) {
   });
   await github.assertDefaultBranch();
   if (process.argv[2] === '--wake-dependents') {
+    report.stage = '선행 작업 확인';
     if (
       env.GITHUB_EVENT_NAME === 'push' &&
       /^[a-f0-9]{40}$/.test(env.GITHUB_SHA || '') &&
@@ -202,6 +205,11 @@ async function main(usageTracker) {
       event.workflow_run.status === 'completed' &&
       event.workflow_run.conclusion !== 'success'
     ) {
+      report.stage = '중단 복구';
+      const match = matchDevelopmentRunTitle(
+        event.workflow_run.display_title ?? '',
+      );
+      if (match) report.issue = Number(match[1]);
       await reconcile(github, event.workflow_run, config.base);
     }
     return;
@@ -222,12 +230,14 @@ async function main(usageTracker) {
       !Number.isSafeInteger(issueNumber)
     )
       return;
+    report.issue = issueNumber;
     const state = await runPipeline({
       github,
       config,
       issueNumber,
       resume: true,
       ciCompletion: run,
+      onState: report.record,
       runId: Number(env.GITHUB_RUN_ID),
       attempt: Number(env.GITHUB_RUN_ATTEMPT),
       checkCI: (current, guard) =>
@@ -248,6 +258,7 @@ async function main(usageTracker) {
   const issueNumber = Number(resume ? event.inputs?.issue : event.issue.number);
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1)
     throw new Error('유효한 Issue 번호가 필요합니다.');
+  report.issue = issueNumber;
   const actor = event.sender?.login;
   const dependencyResume = resume ? event.inputs?.dependency_resume : undefined;
   const baseRecovery = resume ? event.inputs?.base_recovery : undefined;
@@ -301,6 +312,7 @@ async function main(usageTracker) {
       baseRecovery,
       confirmedHead,
       previewApprovedHead,
+      onState: report.record,
       eventLabel: event.label?.name,
       runId: Number(env.GITHUB_RUN_ID),
       attempt: Number(env.GITHUB_RUN_ATTEMPT),
@@ -332,17 +344,34 @@ async function main(usageTracker) {
 
 if (import.meta.main) {
   const usageTracker = createModelUsageTracker();
+  const report = {
+    run: {
+      runId: Number(process.env.GITHUB_RUN_ID),
+      attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+    },
+    record(state) {
+      report.state = { ...state };
+      if (!['needs_human', 'failed', 'merged'].includes(state.status))
+        report.stage = state.status;
+      report.stage ??= state.status;
+    },
+  };
   try {
-    await main(usageTracker);
+    await main(usageTracker, report);
   } catch (error) {
+    report.failed = true;
     console.error(error.message);
     process.exitCode = 1;
   } finally {
     if (process.env.GITHUB_STEP_SUMMARY) {
       try {
-        appendFileSync(process.env.GITHUB_STEP_SUMMARY, usageTracker.summary());
+        appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          jobResult(process.env.GITHUB_REPOSITORY, report) +
+            usageTracker.summary(),
+        );
       } catch {
-        console.warn('모델 사용량 실행 요약을 기록하지 못했습니다.');
+        console.warn('Actions 실행 요약을 기록하지 못했습니다.');
       }
     }
   }

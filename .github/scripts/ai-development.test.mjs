@@ -16,6 +16,7 @@ import {
   validateDevelopment,
   validateReview,
 } from './ai-development/models.mjs';
+import { jobResult } from './ai-development/messages.mjs';
 import { resolveEdits } from './ai-development/workspace.mjs';
 import { config } from './ai-development/config.mjs';
 
@@ -432,6 +433,12 @@ test('a developer blocker explains the stop on the Issue without starting review
     /개발 에이전트가 보고한 사유 · 댓글 요청에는 검토할 변경이 없습니다/,
   );
   assert.doesNotMatch(body, /@example|<!-- model text -->/);
+  assert.match(body, /actions\/runs\/100\/attempts\/1/);
+  const [, encoded] = /<!-- commit-trail-ai-state:(.+) -->/.exec(body);
+  assert.deepEqual(
+    JSON.parse(Buffer.from(encoded, 'base64')),
+    JSON.parse(JSON.stringify(state)),
+  );
 });
 
 test('Claude revises the existing PR using Codex feedback', async () => {
@@ -508,6 +515,9 @@ test('all explicitly blocked issues must have a merged main PR before a manual r
   const paused = await run();
   assert.equal(paused.status, 'needs_human');
   assert.match(paused.reason, /#12/);
+  const notice = data.notes.get('13:stop-100-1');
+  assert.match(notice, /AI 개발 대기.*자동 재개/s);
+  assert.doesNotMatch(notice, /중단|수동 재개/);
   assert.equal(data.remote, null);
   assert.equal(data.pull, null);
   assert.equal(
@@ -2987,4 +2997,63 @@ test('main recognizes a historical dev dependency only when the exact merge is i
   assert.equal(await github.hasMergedClosingPull(4, 'main'), false);
   comparison = 'ahead';
   assert.equal(await github.hasMergedClosingPull(4, 'main'), true);
+});
+
+test('execution summary presents a CI wait before links without claiming completion', () => {
+  const summary = jobResult('owner/repo', {
+    issue: 13,
+    stage: 'awaiting_ci',
+    run: { runId: 100, attempt: 2 },
+    state: {
+      status: 'awaiting_ci',
+      pull: 99,
+      reason:
+        '필수 CI가 끝나면 자동으로 이어집니다. https://github.com/owner/repo/actions/runs/101',
+    },
+  });
+  assert.match(summary, /CI 대기.*자동으로 이어집니다/s);
+  assert.match(summary, /마지막 기록 단계.*awaiting_ci/);
+  assert.match(
+    summary,
+    /issues\/13.*pull\/99.*actions\/runs\/100\/attempts\/2/,
+  );
+  assert.doesNotMatch(summary, /수동 재개|종료 확인/);
+});
+
+test('Draft PR recovery recognizes the previous verification text without accepting edits', async () => {
+  const github = createTestGitHub({
+    repository: 'owner/repo',
+    token: 'mock',
+    publishingToken: 'mock',
+    async request(_url, options) {
+      return Response.json({ body: JSON.parse(options.body).body });
+    },
+  });
+  const state = { issue: 13, developer: 'codex', summary: '변경 내용' };
+  const pull = await github.createPull(state, config.base);
+  assert.match(pull.body, /통과 · 격리 환경/);
+  assert.match(pull.body, /대기 · 교차 리뷰와 필수 GitHub CI/);
+  const previous = pull.body.replace(
+    /- 통과 · 격리 환경[^\n]+\n- 대기 · 교차 리뷰와 필수 GitHub CI\./,
+    '격리 환경에서 변경 범위에 필요한 검사를 통과했습니다. 문서만 변경하면 포맷을 검사하며, 그 외에는 테스트와 빌드도 실행합니다. 교차 리뷰와 필수 GitHub CI 결과는 후속 기록을 확인하세요.',
+  );
+  assert.notEqual(previous, pull.body);
+  assert.equal(github.matchesCreatedPull(pull, state), true);
+  assert.equal(github.matchesCreatedPull({ body: previous }, state), true);
+  assert.equal(
+    github.matchesCreatedPull({ body: previous + '\n수동 편집' }, state),
+    false,
+  );
+});
+
+test('follow-up summaries direct readers to Issue state without claiming no update', () => {
+  for (const stage of ['중단 복구', '선행 작업 확인']) {
+    const summary = jobResult('owner/repo', {
+      stage,
+      run: { runId: 100, attempt: 2 },
+    });
+    assert.match(summary, /Issue 상태 변경은 진행 댓글에서 확인/);
+    assert.ok(summary.includes(stage));
+    assert.doesNotMatch(summary, /기록하지 않음|종료 확인/);
+  }
 });

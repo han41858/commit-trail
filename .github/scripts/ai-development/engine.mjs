@@ -107,14 +107,14 @@ async function notifyStop(
   issue,
   state,
   key = `stop-${state.runId}-${state.attempt}`,
+  waiting = false,
 ) {
   try {
     await github.notice(
       issue,
-      `**AI 개발 중단** · ` +
-        '`' +
-        state.status +
-        '`' +
+      (waiting
+        ? '**AI 개발 대기**'
+        : `**AI 개발 중단** · \`${state.status}\``) +
         `\n\n${state.reason}\n\n상태 댓글과 Actions 실행 ${state.runId}을 확인하세요.`,
       key,
     );
@@ -160,7 +160,12 @@ export function pipelineExitCode(state) {
   return 0;
 }
 
-class DependencyWait extends NeedsHuman {}
+class DependencyWait extends NeedsHuman {
+  constructor(message, automaticResume = false) {
+    super(message);
+    this.automaticResume = automaticResume;
+  }
+}
 class PreviewWait extends NeedsHuman {}
 class BaseChanged extends Error {}
 class CIWait extends Error {
@@ -194,8 +199,10 @@ async function requireMergedDependencies(github, issueNumber, base) {
     );
   }
   const waiting = [];
+  let needsDependencyCheck = false;
   for (const { number, local } of dependencies) {
     if (!local) {
+      needsDependencyCheck = true;
       waiting.push(`#${number} (다른 저장소)`);
       continue;
     }
@@ -203,12 +210,18 @@ async function requireMergedDependencies(github, issueNumber, base) {
       if (!(await github.hasMergedClosingPull(number, base)))
         waiting.push(`#${number} (머지 확인 안 됨)`);
     } catch {
+      needsDependencyCheck = true;
       waiting.push(`#${number} (연결 PR 조회 실패)`);
     }
   }
   if (waiting.length)
     throw new DependencyWait(
-      `선행 작업 대기: ${waiting.join(', ')}. 연결된 PR이 ${base}에 머지된 뒤 수동 재개하세요.`,
+      `선행 작업 대기: ${waiting.join(', ')}. ${
+        needsDependencyCheck
+          ? '선행 관계 또는 GitHub 조회 상태를 확인한 뒤 필요하면 수동 재개하세요.'
+          : `연결된 PR이 ${base}에 머지되면 자동 재개 여부를 확인합니다.`
+      }`,
+      !needsDependencyCheck,
     );
 }
 
@@ -312,6 +325,7 @@ export async function runPipeline({
   eventLabel,
   resume,
   ciCompletion,
+  onState,
   dependencyResume,
   baseRecovery,
   confirmedHead,
@@ -422,6 +436,7 @@ export async function runPipeline({
       attempt,
     });
     recordId = await github.saveState(issueNumber, state, recordId);
+    onState?.(state);
     const check = reviewCheck(state);
     if (
       previousCheck &&
@@ -1113,7 +1128,13 @@ export async function runPipeline({
             ? 'action_required'
             : 'automation_error'),
     );
-    await notifyStop(github, issueNumber, state);
+    await notifyStop(
+      github,
+      issueNumber,
+      state,
+      undefined,
+      error instanceof DependencyWait && error.automaticResume,
+    );
     return state;
   }
 }
