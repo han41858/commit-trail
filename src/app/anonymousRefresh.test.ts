@@ -66,7 +66,7 @@ async function using(
         })),
       });
     if (
-      ['/tags', '/releases', '/activity'].some((suffix) =>
+      ['/tags', '/releases', '/deployments', '/activity'].some((suffix) =>
         path.endsWith(suffix),
       )
     )
@@ -96,7 +96,7 @@ async function using(
   }
 }
 const full = (repository: string) =>
-  ['', '/actions/runs', '/branches', '/releases', '/tags'].map(
+  ['', '/actions/runs', '/branches', '/deployments', '/releases', '/tags'].map(
     (suffix) => `/repos/${repository}${suffix}`,
   );
 

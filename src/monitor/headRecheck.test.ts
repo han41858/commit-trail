@@ -87,8 +87,8 @@ async function using(
     }
     if (path.endsWith('/actions/runs')) return json({ workflow_runs: [] });
     if (
-      ['/tags', '/releases', '/activity', '/pulls'].some((suffix) =>
-        path.endsWith(suffix),
+      ['/tags', '/releases', '/deployments', '/activity', '/pulls'].some(
+        (suffix) => path.endsWith(suffix),
       )
     )
       return json([]);
@@ -282,9 +282,14 @@ test('active membership changes discard removed rechecks and retain the other re
 test('an anonymous recheck does not replace the second full read after a push', async () => {
   await using(['a/one'], async ({ group, history, info, remotes, cycle }) => {
     const remote = remotes['a/one'],
-      full = ['', '/actions/runs', '/branches', '/releases', '/tags'].map(
-        (suffix) => `/repos/a/one${suffix}`,
-      );
+      full = [
+        '',
+        '/actions/runs',
+        '/branches',
+        '/deployments',
+        '/releases',
+        '/tags',
+      ].map((suffix) => `/repos/a/one${suffix}`);
     await history.open('a/one');
     await info.open('a/one', '');
     const auto = () => cycle(() => group.refreshPrimary('auto'));

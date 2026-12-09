@@ -341,7 +341,13 @@ test('commits show at most one version icon, preferring releases and preserving 
   ];
   assert.deepEqual(commitVersionIcons(undefined, 48), []);
   for (const { name, tags, releases, text, title } of cases) {
-    const info: CommitInfo = { tags, releases, runs: [], actions: null },
+    const info: CommitInfo = {
+        tags,
+        releases,
+        deployments: [],
+        runs: [],
+        actions: null,
+      },
       before = JSON.stringify(info);
     for (const x of [48, 82, 150])
       assert.deepEqual(

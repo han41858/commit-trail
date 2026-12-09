@@ -33,7 +33,7 @@
 - **Read the timeline** with month and day separators formatted for your locale.
 - **Stay current** with automatic updates that preserve your place while reading.
 - **Split view** puts 1–32 repositories in one row, with independent graphs and scrolling on a shared refresh schedule.
-- **See the context** with tags, releases and GitHub Actions status beside commits. In-progress rings and icons do not spin. In commit details, elapsed time pauses its updates in a background tab and catches up as soon as you return.
+- **See the context** with tags, releases, successful production deployments and GitHub Actions status beside commits. In-progress rings and icons do not spin. In commit details, elapsed time pauses its updates in a background tab and catches up as soon as you return.
 - **Find repositories by owner**: enter a GitHub user or organization name to browse repositories, or keep using `owner/repo` and repository URLs directly. Public repositories and those accessible with your applied token appear together.
 - **Use it anywhere** on desktop or mobile, or install it as a PWA.
 
@@ -94,6 +94,7 @@ Public repositories work without a token. For private repositories or higher API
 | ------------- | --------- | ------------------------------------ |
 | Actions       | Read-only | Workflow runs and jobs               |
 | Contents      | Read-only | Commits, branches, tags and releases |
+| Deployments   | Read-only | Successful production deployments    |
 | Pull requests | Read-only | PR-based branch suggestions          |
 
 The token is saved in this browser's localStorage and sent only to `api.github.com`. **Remove token & clear history** removes the saved token and displayed history. See the [product specification](docs/specification.md#22-공개비공개-저장소) for access checks, rate limits and storage behavior.

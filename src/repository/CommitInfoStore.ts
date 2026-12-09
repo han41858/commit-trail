@@ -13,6 +13,10 @@ import {
   type JobInfo,
   type CommitInfo,
 } from '../shared/github/CommitInfo';
+import {
+  productionDeploymentPage,
+  type ProductionDeployment,
+} from '../shared/github/productionDeployments';
 import type { RefreshResult } from '../shared/refresh/RefreshLoop';
 type Kind = 'tags' | 'releases' | 'actions';
 export type InfoSnapshot = {
@@ -47,6 +51,9 @@ export class CommitInfoStore {
   private reader = new GitHubReader('');
   private tags = new Map<string, TagInfo>();
   private releases = new Map<number, ReleaseInfo>();
+  private deployments = new Map<number, ProductionDeployment>();
+  private deploymentPages = 0;
+  private moreDeployments = true;
   private runs = new Map<number, ActionRun>();
   private jobs = new Map<number, JobInfo>();
   private seenCatalog = {
@@ -164,6 +171,7 @@ export class CommitInfoStore {
     const fingerprint = JSON.stringify([
       [...this.tags],
       [...this.releases],
+      [...this.deployments],
       [...this.runs],
       [...this.jobs],
     ]);
@@ -174,7 +182,13 @@ export class CommitInfoStore {
       const get = (sha: string) => {
         let value = map.get(sha);
         if (!value) {
-          value = { tags: [], releases: [], runs: [], actions: null };
+          value = {
+            tags: [],
+            releases: [],
+            deployments: [],
+            runs: [],
+            actions: null,
+          };
           map.set(sha, value);
         }
         return value;
@@ -184,6 +198,8 @@ export class CommitInfoStore {
         const tag = this.tags.get(release.tag_name);
         if (tag) get(tag.sha).releases.push(release);
       }
+      for (const deployment of this.deployments.values())
+        get(deployment.sha).deployments.push(deployment);
       for (const run of this.runs.values()) get(run.head_sha).runs.push(run);
       for (const info of map.values())
         info.actions = actionSummary(info.runs, this.jobs);
@@ -208,6 +224,7 @@ export class CommitInfoStore {
         !!this.state.repo &&
         (!!this.next.tags ||
           !!this.next.releases ||
+          this.moreDeployments ||
           (!this.selected && !!this.next.actions) ||
           unresolved ||
           !!this.lookupNext.get(this.selected) ||
@@ -224,6 +241,9 @@ export class CommitInfoStore {
     this.reader = new GitHubReader(token);
     this.tags.clear();
     this.releases.clear();
+    this.deployments.clear();
+    this.deploymentPages = 0;
+    this.moreDeployments = true;
     this.runs.clear();
     this.jobs.clear();
     this.lookups.clear();
@@ -277,7 +297,7 @@ export class CommitInfoStore {
               error instanceof GitHubError &&
               error.status === 403 &&
               !error.retryAt
-                ? `Needs ${kind === 'actions' || kind.startsWith('jobs:') || kind.startsWith('run:') ? 'Actions' : 'Contents'}: Read-only.`
+                ? `Needs ${kind === 'deployments' ? 'Deployments' : kind === 'actions' || kind.startsWith('jobs:') || kind.startsWith('run:') ? 'Actions' : 'Contents'}: Read-only.`
                 : (error as Error).message,
           },
         };
@@ -431,6 +451,29 @@ export class CommitInfoStore {
       await this.page(kind, page, reader, cycle);
       if (!this.next[kind]) break;
     }
+  }
+  private async refreshDeployments(
+    more: boolean,
+    reader: GitHubReader,
+    cycle?: DebugCycle,
+  ) {
+    const repo = this.state.repo;
+    const first = more ? this.deploymentPages + 1 : 1;
+    const last = more ? first : Math.max(1, this.deploymentPages);
+    const deployments = more ? new Map(this.deployments) : new Map();
+    let page = first;
+    let next = false;
+    for (; page <= last; page++) {
+      const result = await productionDeploymentPage(repo, page, reader, cycle);
+      reader.controller.signal.throwIfAborted();
+      for (const deployment of result.deployments)
+        deployments.set(deployment.id, deployment);
+      next = result.next;
+      if (!next) break;
+    }
+    this.deployments = deployments;
+    this.deploymentPages = Math.min(page, last);
+    this.moreDeployments = next;
   }
   private async refreshActiveRuns(reader: GitHubReader, cycle?: DebugCycle) {
     if (this.state.errors.actions) return;
@@ -752,6 +795,13 @@ export class CommitInfoStore {
               this.page('actions', more ? this.next.actions : 1, reader, cycle),
             )
           : undefined;
+        const deployments =
+          (!quiet || this.state.errors.deployments) &&
+          (!more || this.moreDeployments)
+            ? this.guard('deployments', reader, () =>
+                this.refreshDeployments(more, reader, cycle),
+              )
+            : undefined;
         if (!skip('tags') && (!more || this.next.tags))
           await this.guard('tags', reader, () =>
             this.versions('tags', more, reader, cycle),
@@ -768,6 +818,7 @@ export class CommitInfoStore {
               ]
             : []),
           ...(actions ? [actions] : []),
+          ...(deployments ? [deployments] : []),
         ]);
         if (reader !== this.reader) return {};
         if (!more) await this.refreshActiveRuns(reader, cycle);

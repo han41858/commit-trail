@@ -29,7 +29,7 @@ Split view는 저장소 1~32개를 가로 한 줄에 표시한다. 열마다 그
 ### 2.2 공개·비공개 저장소
 
 - 공개 저장소는 인증 없이 조회할 수 있다. 비공개 저장소는 사용자가 대상 저장소에 대해 발급한 **fine-grained PAT**로 조회한다. 토큰 패널은 비인증 IP당 시간당 약 60회, 인증 시 시간당 약 5,000회의 API 한도를 안내한다.
-- 이력에는 `Contents: Read-only`, PR 기반 추천 집계에는 `Pull requests: Read-only`, Actions 모니터링에는 선택적으로 `Actions: Read-only`를 사용한다. Actions 권한이 부족해도 그래프는 유지한다.
+- 이력에는 `Contents: Read-only`, PR 기반 추천 집계에는 `Pull requests: Read-only`, Actions 모니터링에는 선택적으로 `Actions: Read-only`를 사용한다. 성공한 프로덕션 배포 표시에는 `Deployments: Read-only`를 사용한다. 선택 기능의 권한이 부족해도 그래프는 유지한다.
 - 토큰 패널은 적용한 토큰의 인증과 현재 저장소의 기능별 접근을 확인한다. `Permission`, `Used for`, `Check` 순서로 표시하고 권한은 Actions·Contents·Pull requests 순으로 정렬하며 `Read-only`를 보조 표시한다. ✅와 🚫는 각각 접근 가능과 접근 차단·만료를 뜻하며, 요청 제한·미확인은 별도 상태로 표시한다. `Recheck`와 `Create token`을 제공하며 로그인 ID·반복되는 저장소 설명·중첩 안내는 표시하지 않는다.
 - API 제한 안내에서 토큰 패널을 열면 안내는 닫지만 재시도 제한은 유지한다. GitHub 발급 링크를 열면 토큰 패널을 닫는다.
 - 적용한 토큰은 `localStorage`에 보관해 복원한다. 토큰 삭제 시 화면의 이력을 비우며, 브라우저 저장소가 쓰기를 막으면 저장 토큰을 지우지 못했음을 안내한다. 토큰은 GitHub API 요청에만 사용하며 URL, `sessionStorage`, IndexedDB, 로그, 분석 서비스에 노출하지 않는다. CSP·Service Worker 경계는 [PWA 인증 및 보안](pwa.md#6-인증-및-보안)을 따른다.

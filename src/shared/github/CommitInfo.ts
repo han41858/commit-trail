@@ -1,3 +1,5 @@
+import type { ProductionDeployment } from './productionDeployments';
+
 export type TagInfo = { name: string; sha: string; url: string };
 export type ReleaseInfo = {
   id: number;
@@ -46,6 +48,7 @@ export type ActionSummary = {
 export type CommitInfo = {
   tags: TagInfo[];
   releases: ReleaseInfo[];
+  deployments: ProductionDeployment[];
   runs: ActionRun[];
   actions: ActionSummary | null;
 };

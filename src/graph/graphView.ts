@@ -40,9 +40,13 @@ export function visibleGraphEdges(
 }
 
 export function commitVersionIcons(
-  info: Pick<CommitInfo, 'tags' | 'releases'> | undefined,
+  info: Pick<CommitInfo, 'tags' | 'releases' | 'deployments'> | undefined,
   x: number,
 ) {
+  if (info?.deployments.length)
+    return [
+      { text: '✅', x: x - 20, title: 'Production deployment succeeded' },
+    ];
   if (info?.releases.length)
     return [
       {

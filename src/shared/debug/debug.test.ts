@@ -410,7 +410,8 @@ test('initial, unchanged 304 and changed refreshes measure existing stores witho
           },
           headers,
         );
-      if (path.endsWith('/activity')) return response([], headers);
+      if (path.endsWith('/activity') || path.endsWith('/deployments'))
+        return response([], headers);
       return response({ default_branch: 'main', stargazers_count: 0 }, headers);
     };
     const initial = debug.beginCycle('initial')!;
@@ -420,7 +421,7 @@ test('initial, unchanged 304 and changed refreshes measure existing stores witho
     const initialCalls = calls;
     assert.equal(snapshot().cycles[0].requests, initialCalls);
     assert.ok(initialCalls > 0);
-    // Prime History's existing revalidation reader, then all five calls return 304.
+    // Prime History's existing revalidation reader, then all six calls return 304.
     await Promise.all([history.refresh(), info.refresh()]);
     phase = 1;
     let before = captureChanges(history.getSnapshot(), info.getSnapshot());
@@ -439,8 +440,8 @@ test('initial, unchanged 304 and changed refreshes measure existing stores witho
     debug.finish(unchanged);
     let sample = snapshot().cycles.at(-1)!;
     assert.equal(sample.requests, calls - start);
-    assert.equal(sample.requests, 5);
-    assert.equal(sample.notModified, 5);
+    assert.equal(sample.requests, 6);
+    assert.equal(sample.notModified, 6);
     assert.equal(
       sample.commitsAdded +
         sample.branchesChanged +

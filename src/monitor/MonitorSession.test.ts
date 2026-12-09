@@ -111,7 +111,7 @@ async function using(
     if (path.endsWith('/actions/runs'))
       return response({ workflow_runs: [] }, 200, { ETag: '"stable"' });
     if (
-      ['/tags', '/releases', '/activity'].some((suffix) =>
+      ['/tags', '/releases', '/deployments', '/activity'].some((suffix) =>
         path.endsWith(suffix),
       )
     )

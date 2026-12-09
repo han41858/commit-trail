@@ -74,8 +74,8 @@ async function using(
     if (url.pathname.endsWith('/actions/runs'))
       return response({ workflow_runs: [] });
     if (
-      ['/tags', '/releases', '/activity', '/pulls'].some((suffix) =>
-        url.pathname.endsWith(suffix),
+      ['/tags', '/releases', '/deployments', '/activity', '/pulls'].some(
+        (suffix) => url.pathname.endsWith(suffix),
       )
     )
       return response([]);

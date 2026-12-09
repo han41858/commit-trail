@@ -39,7 +39,11 @@ async function using(
       if (result) return result;
       if (url.pathname.endsWith('/actions/runs'))
         return response({ workflow_runs: [] });
-      if (url.pathname.endsWith('/tags') || url.pathname.endsWith('/releases'))
+      if (
+        ['/tags', '/releases', '/deployments'].some((path) =>
+          url.pathname.endsWith(path),
+        )
+      )
         return response([]);
       throw new Error('Unexpected metadata request ' + url.pathname);
     };
@@ -176,10 +180,15 @@ test('metadata refresh switches the graph version icon without discarding detail
         assert.equal(requests.length, count);
         assert.deepEqual(
           requests
-            .slice(phase * 3)
+            .slice(phase * 4)
             .map((url) => url.pathname)
             .sort(),
-          ['/repos/a/b/actions/runs', '/repos/a/b/releases', '/repos/a/b/tags'],
+          [
+            '/repos/a/b/actions/runs',
+            '/repos/a/b/deployments',
+            '/repos/a/b/releases',
+            '/repos/a/b/tags',
+          ],
         );
       }
     },
@@ -562,6 +571,7 @@ test('repeated refreshes revalidate loaded catalogs and Actions beyond the cold 
           `/repos/a/b/releases?per_page=100&page=${i + 1}`,
         ]).flat(),
         '/repos/a/b/actions/runs?per_page=100&page=1',
+        '/repos/a/b/deployments?environment=production&per_page=10&page=1',
         `/repos/a/b/actions/runs/${selected.id}`,
         ...[1, 2, 3].map(
           (page) =>
@@ -1067,6 +1077,58 @@ test('unique Actions waves stay bounded and evicted details start a fresh run an
               url.searchParams.get('page') === '1',
           ),
       );
+    },
+  );
+});
+
+test('production deployment badges follow the latest status and exact commit SHA', async () => {
+  const sha = '7dc47ca28b12d0321acf9ccab774e770b00e1b16';
+  const production = { id: 8399541043, sha, environment: 'production' };
+  const succeededAt = '2026-12-09T04:20:00Z';
+  let state = 'success';
+  await using(
+    (url) => {
+      if (url.pathname.endsWith('/deployments')) {
+        assert.equal(url.searchParams.get('environment'), 'production');
+        return url.searchParams.get('page') === '1'
+          ? response(
+              [production, { ...production, id: 2, environment: 'preview' }],
+              true,
+            )
+          : response([{ ...production, id: 3, sha: 'older' }]);
+      }
+      if (url.pathname.endsWith('/statuses')) {
+        assert.equal(url.searchParams.get('per_page'), '1');
+        if (url.pathname.includes('/8399541043/'))
+          return response([
+            { state, environment: 'production', created_at: succeededAt },
+          ]);
+        if (url.pathname.includes('/3/'))
+          return response([
+            {
+              state: 'success',
+              environment: 'production',
+              created_at: succeededAt,
+            },
+          ]);
+      }
+    },
+    async (store, requests) => {
+      await store.open('a/b', '');
+      const info = () => store.getSnapshot().bySha;
+      assert.deepEqual(info().get(sha)?.deployments, [
+        { id: production.id, sha, succeededAt },
+      ]);
+      assert.deepEqual(commitVersionIcons(info().get(sha), 48), [
+        { text: '✅', x: 28, title: 'Production deployment succeeded' },
+      ]);
+      assert.ok(!requests.some((url) => url.pathname.endsWith('/2/statuses')));
+      await store.loadMore('');
+      assert.equal(info().get('older')?.deployments[0].id, 3);
+      state = 'inactive';
+      await store.refresh();
+      assert.equal(info().has(sha), false);
+      assert.equal(info().get('older')?.deployments[0].id, 3);
     },
   );
 });

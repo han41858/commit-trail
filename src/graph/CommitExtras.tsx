@@ -91,6 +91,33 @@ export function CommitExtras({
           })}
         </section>
       )}
+      {!!data?.deployments.length && (
+        <section aria-label="Production deployments">
+          {data.deployments.map((deployment) => (
+            <div className="release-info" key={deployment.id}>
+              <div className="version-row">
+                <span className="version-icon" aria-hidden="true">
+                  ✅
+                </span>
+                <a
+                  href={link(
+                    `https://github.com/${info.repo}/deployments/production`,
+                  )}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Production deployment succeeded
+                </a>
+              </div>
+              <small className="release-meta">
+                {[date(deployment.succeededAt), `#${deployment.id}`]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </small>
+            </div>
+          ))}
+        </section>
+      )}
       <section aria-label="GitHub Actions">
         <h3 className="actions-heading">
           Actions

@@ -69,7 +69,7 @@ async function using(
       ]);
     if (path.endsWith('/actions/runs')) return json({ workflow_runs: [] });
     if (
-      ['/tags', '/releases', '/activity'].some((suffix) =>
+      ['/tags', '/releases', '/deployments', '/activity'].some((suffix) =>
         path.endsWith(suffix),
       )
     )
