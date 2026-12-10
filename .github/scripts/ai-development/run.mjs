@@ -184,6 +184,10 @@ async function main(usageTracker, report) {
     token: env.GH_TOKEN,
     publishingToken: env.AI_AUTOMATION_TOKEN,
     expectedDefaultBranch: base,
+    writer: {
+      runId: Number(env.GITHUB_RUN_ID),
+      attempt: Number(env.GITHUB_RUN_ATTEMPT),
+    },
   });
   await github.assertDefaultBranch();
   if (process.argv[2] === '--wake-dependents') {

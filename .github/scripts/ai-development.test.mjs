@@ -441,9 +441,11 @@ test('a developer blocker explains the stop on the Issue without starting review
   assert.doesNotMatch(body, /@example|<!-- model text -->/);
   assert.match(body, /actions\/runs\/100\/attempts\/1/);
   const [, encoded] = /<!-- commit-trail-ai-state:(.+) -->/.exec(body);
-  const { common, ...recorded } = JSON.parse(Buffer.from(encoded, 'base64'));
-  assert.equal(common.status, 'needs_human');
-  assert.deepEqual(recorded, JSON.parse(JSON.stringify(state)));
+  // Without a known writing run the record stays in the old format.
+  assert.deepEqual(
+    JSON.parse(Buffer.from(encoded, 'base64')),
+    JSON.parse(JSON.stringify(state)),
+  );
 });
 
 test('Claude revises the existing PR using Codex feedback', async () => {
@@ -3190,14 +3192,15 @@ const internalState = (overrides = {}) => ({
   ...overrides,
 });
 const recordedAt = new Date('2026-12-10T11:00:00.123Z');
+const writer = { runId: 200, attempt: 1 };
 
 test('common state carries the required fields and only decided conditional fields', () => {
-  assert.deepEqual(commonState(internalState(), recordedAt), {
+  assert.deepEqual(commonState(internalState(), recordedAt, writer), {
     version: 1,
     issue: 13,
     status: 'reviewing',
-    runId: 100,
-    attempt: 2,
+    runId: 200,
+    attempt: 1,
     updatedAt: '2026-12-10T11:00:00Z',
     pullNumber: 14,
     base: commonBase,
@@ -3210,6 +3213,7 @@ test('common state carries the required fields and only decided conditional fiel
   const early = commonState(
     internalState({ status: 'queued', pull: null, head: commonBase }),
     recordedAt,
+    writer,
   );
   assert.deepEqual(Object.keys(early), [
     'version',
@@ -3318,7 +3322,7 @@ test('common status maps every internal state to the shared status values', () =
     'completed',
   ]);
   for (const [overrides, status, phase, reasonCode] of cases) {
-    const common = commonState(internalState(overrides), recordedAt);
+    const common = commonState(internalState(overrides), recordedAt, writer);
     const label = JSON.stringify(overrides);
     assert.ok(shared.has(common.status), label);
     assert.equal(common.status, status, label);
@@ -3340,20 +3344,63 @@ test('common status maps every internal state to the shared status values', () =
         reasonCode: 'model_budget_exhausted',
       }),
       recordedAt,
+      writer,
     ).resumable,
     false,
   );
 });
 
-test('a record without a known status or run identity is written without common', () => {
-  for (const overrides of [
-    { status: 'ready' },
-    { runId: undefined },
-    { attempt: 0 },
-    { runId: '100' },
+test('a record without a known status or a writing run is written without common', () => {
+  assert.equal(
+    commonState(internalState({ status: 'ready' }), recordedAt, writer),
+    null,
+  );
+  for (const unknown of [
+    undefined,
+    {},
+    { runId: 200 },
+    { runId: 200, attempt: 0 },
+    { runId: '200', attempt: 1 },
+    { runId: NaN, attempt: 1 },
   ])
-    assert.equal(commonState(internalState(overrides), recordedAt), null);
-  assert.equal(commonState(internalState(), new Date('invalid')), null);
+    assert.equal(commonState(internalState(), recordedAt, unknown), null);
+  assert.equal(commonState(internalState(), new Date('invalid'), writer), null);
+});
+
+test('common records the writing run while the internal state keeps its own run', async () => {
+  let body;
+  const github = createTestGitHub({
+    repository: 'owner/repo',
+    token: 'mock',
+    now: () => recordedAt,
+    writer: { runId: 900, attempt: 3 },
+    async request(_url, options) {
+      ({ body } = JSON.parse(options.body));
+      return Response.json({ id: 1 });
+    },
+  });
+  // A follow-up run (dependency wake-up or interruption cleanup) saves a
+  // state that still names the development run it belongs to.
+  const state = internalState({ status: 'merged', runId: 100, attempt: 2 });
+  await github.saveState(13, state, 1);
+  const written = JSON.parse(
+    Buffer.from(/<!-- commit-trail-ai-state:(.+) -->/.exec(body)[1], 'base64'),
+  );
+  assert.equal(written.runId, 100);
+  assert.equal(written.attempt, 2);
+  assert.equal(written.common.runId, 900);
+  assert.equal(written.common.attempt, 3);
+  assert.equal(written.common.status, 'completed');
+  assert.match(body, /actions\/runs\/100\/attempts\/2/);
+
+  const runner = readFileSync(
+    new URL('./ai-development/run.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    runner,
+    /writer: \{\n\s+runId: Number\(env\.GITHUB_RUN_ID\),\n\s+attempt: Number\(env\.GITHUB_RUN_ATTEMPT\),/,
+  );
 });
 
 test('state comments add common on write and old comments without it still load', async () => {
@@ -3362,6 +3409,7 @@ test('state comments add common on write and old comments without it still load'
     repository: 'owner/repo',
     token: 'mock',
     now: () => recordedAt,
+    writer,
     async request(url, options = {}) {
       if (options.method === 'POST' || options.method === 'PATCH') {
         const { body } = JSON.parse(options.body);

@@ -53,15 +53,17 @@ function translate(state) {
   };
 }
 
-// Returns null when a required field is unavailable or the internal status has
+// Returns null when the writing run or another required field is unavailable or the internal status has
 // no documented counterpart: the record is then written without `common`.
-export function commonState(state, updatedAt) {
+// `writer` is the Actions run that writes this record. It can differ from the
+// run kept in the internal state, which the engine uses to find its own run.
+export function commonState(state, updatedAt, writer) {
   const translated = state && translate(state);
   if (
     !translated ||
     !positive(state.issue) ||
-    !positive(state.runId) ||
-    !positive(state.attempt) ||
+    !positive(writer?.runId) ||
+    !positive(writer.attempt) ||
     !(updatedAt instanceof Date) ||
     !Number.isFinite(updatedAt.getTime())
   )
@@ -70,8 +72,8 @@ export function commonState(state, updatedAt) {
     version: 1,
     issue: state.issue,
     status: translated.status,
-    runId: state.runId,
-    attempt: state.attempt,
+    runId: writer.runId,
+    attempt: writer.attempt,
     updatedAt: updatedAt.toISOString().replace(/\.\d{3}Z$/, 'Z'),
   };
   if (positive(state.pull)) common.pullNumber = state.pull;

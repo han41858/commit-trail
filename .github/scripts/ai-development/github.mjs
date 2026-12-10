@@ -22,10 +22,10 @@ function plain(value) {
     .replace(/[[\]\x60*_#!~|]/g, '\\$&');
 }
 
-function stateBody(repository, state, updatedAt) {
+function stateBody(repository, state, updatedAt, writer) {
   // `common` is rebuilt on every write and never read back into the engine.
   const { common: _stale, ...internal } = state;
-  const common = commonState(internal, updatedAt);
+  const common = commonState(internal, updatedAt, writer);
   const encoded = Buffer.from(
     JSON.stringify(common ? { ...internal, common } : internal),
   ).toString('base64');
@@ -50,6 +50,8 @@ export function createGitHub({
   request = fetch,
   sleep = wait,
   now = () => new Date(),
+  // The Actions run that writes state comments, recorded in `common`.
+  writer,
 }) {
   const repo = `https://api.github.com/repos/${repository}`;
   const [owner, repoName] = repository.split('/');
@@ -884,7 +886,7 @@ export function createGitHub({
       return { id: comment.id, state };
     },
     async saveState(issue, state, comment) {
-      const body = stateBody(repository, state, now());
+      const body = stateBody(repository, state, now(), writer);
       const saved = comment
         ? await api(`/issues/comments/${comment}`, {
             method: 'PATCH',

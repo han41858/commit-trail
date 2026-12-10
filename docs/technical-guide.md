@@ -302,13 +302,14 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
 따른 `common` 객체를 함께 기록한다. 내부 상태의 필드 이름과 값은 그대로 두고, 기록할 때마다 내부 상태에서
 `common`을 새로 만든다. 엔진은 `common`을 읽지 않으며 `common`이 없는 기존 상태 댓글도 그대로 읽는다.
 
-- 필수 필드 `version`(`1`), `issue`, `status`, `runId`, `attempt`, `updatedAt`을 기록한다. `runId`·`attempt`는 내부
-  상태에 기록된 실행을 그대로 쓰므로, 다른 실행이 사유만 갱신한 기록에서는 실제 실행과 다를 수 있다.
+- 필수 필드 `version`(`1`), `issue`, `status`, `runId`, `attempt`, `updatedAt`을 기록한다. `common.runId`와
+  `common.attempt`는 이 기록을 쓴 Actions 실행(`GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`)이다. 내부 상태의 `runId`·
+  `attempt`는 엔진이 복구 대상 실행을 식별하는 값이므로, 선행 작업 확인이나 중단 복구가 기록할 때는 서로 다르다.
 - `pullNumber`는 PR이 생긴 뒤, `head`는 작업 브랜치 HEAD가 기준 커밋과 달라진 뒤 기록한다. `base`, `developer`,
   `reviewer`는 값이 유효할 때 기록한다. `model`은 상태에 확인된 값이 없어 기록하지 않는다.
 - `reasonCode`를 기록하는 상태에는 `reason`과 `resumable`도 기록한다. `resumable`은 모델 호출 한도에 도달한
   `model_budget_exhausted`만 `false`다.
-- 실행 ID·시도 번호가 없거나 아래 표에 없는 내부 상태이면 `common`을 기록하지 않는다.
+- 기록하는 실행의 ID·시도 번호를 알 수 없거나 아래 표에 없는 내부 상태이면 `common`을 기록하지 않는다.
 
 | 내부 상태                                 | `common.status`      | `common.phase` | `common.reasonCode`                          |
 | ----------------------------------------- | -------------------- | -------------- | -------------------------------------------- |
