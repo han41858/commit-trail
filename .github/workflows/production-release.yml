@@ -1,4 +1,4 @@
-name: Production release
+name: 프로덕션 릴리스
 
 # The shared workflow verifies the deployment before any release write.
 on:
