@@ -1,6 +1,6 @@
 import { createModelUsageTracker } from './model-usage.mjs';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { automationBase, config as defaults } from './config.mjs';
+import { automationBase, config as defaults, modelNames } from './config.mjs';
 import { createGitHub, checkRequiredCI } from './github.mjs';
 import { jobResult } from './messages.mjs';
 import { createModels } from './models.mjs';
@@ -295,7 +295,7 @@ async function main(usageTracker, report) {
   const models = createModels({
     usageTracker,
     keys: { codex: env.OPENAI_API_KEY, claude: env.ANTHROPIC_API_KEY },
-    modelNames: config.models,
+    modelNames: modelNames(env),
   });
   const workspace = createWorkspace({
     config,

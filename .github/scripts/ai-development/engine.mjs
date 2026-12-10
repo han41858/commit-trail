@@ -1140,13 +1140,8 @@ export async function runPipeline({
 }
 
 export function matchDevelopmentRunTitle(title) {
-  return (
-    /^AI 자동 개발 · 이슈 #([1-9]\d*)(?: · 기준 복구 ([0-9a-f-]{36}))?$/.exec(
-      title,
-    ) ??
-    /^AI development for Issue #([1-9]\d*)(?: · base recovery ([0-9a-f-]{36}))?$/.exec(
-      title,
-    )
+  return /^AI 자동 개발 · 이슈 #([1-9]\d*)(?: · 기준 복구 ([0-9a-f-]{36}))?$/.exec(
+    title,
   );
 }
 

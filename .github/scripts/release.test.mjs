@@ -6,6 +6,7 @@ import {
   publishRelease,
   pruneProductionReleases,
   releaseTag,
+  serviceConfig,
 } from './release.mjs';
 
 test('release entrypoint delegates deployment events to guarded release workflow', () => {
@@ -189,7 +190,12 @@ function fixture() {
     paginate: async (fn, args) => (await fn(args)).data,
   };
   const core = { info() {} };
-  const api = { github, context, core };
+  const settings = {
+    VERCEL_TEAM: 'han41858',
+    VERCEL_PROJECT: 'commit-trail',
+    PRODUCTION_URL: 'https://commit-trail-view.vercel.app/',
+  };
+  const api = { github, context, core, settings };
   return {
     state,
     context,
@@ -272,6 +278,100 @@ test('the renamed public Production domain is accepted and recorded in release n
   assert.match(
     f.state.releases[0].body,
     /github\.com\/han41858\/commit-trail\/commit\//,
+  );
+});
+
+test('missing or empty deployment service settings fail before any read or write', async () => {
+  for (const name of ['VERCEL_TEAM', 'VERCEL_PROJECT', 'PRODUCTION_URL']) {
+    for (const value of [undefined, '', '   ']) {
+      for (const manual of [false, true]) {
+        const f = fixture();
+        if (manual) {
+          f.context.eventName = 'workflow_dispatch';
+          f.context.payload.inputs = { deployment_id: '42', dry_run: 'false' };
+        }
+        if (value === undefined) delete f.api.settings[name];
+        else f.api.settings[name] = value;
+        const missing = new RegExp(`Missing release configuration: ${name}`);
+        await assert.rejects(inspectDeployment(f.api), missing);
+        await assert.rejects(publishRelease(f.api), missing);
+        assert.equal(f.state.calls.length, 0);
+      }
+    }
+  }
+  const f = fixture();
+  f.api.settings = null;
+  await assert.rejects(publishRelease(f.api), /Missing release configuration/);
+  assert.equal(f.state.calls.length, 0);
+});
+
+test('deployment service settings are used as given and malformed values are rejected', async () => {
+  const f = fixture();
+  Object.assign(f.api.settings, {
+    VERCEL_TEAM: 'other-team',
+    VERCEL_PROJECT: 'other-app',
+    PRODUCTION_URL: 'https://other-app.example/',
+  });
+  await assert.rejects(
+    publishRelease(f.api),
+    /expected Vercel team and project/,
+  );
+  f.state.commitStatuses[0].target_url =
+    'https://vercel.com/other-team/other-app/Abc123';
+  await assert.rejects(publishRelease(f.api), /Unexpected deployment URL/);
+  assert.equal(f.writes().length, 0);
+  f.state.status.environment_url =
+    'https://other-app-abc-other-team.vercel.app';
+  assert.equal((await publishRelease(f.api)).created, true);
+  assert.match(
+    f.state.releases[0].body,
+    /Production: https:\/\/other-app\.example\//,
+  );
+  for (const [name, value] of [
+    ['VERCEL_TEAM', 'han41858|.*'],
+    ['VERCEL_PROJECT', 'commit-trail/other'],
+    ['PRODUCTION_URL', 'commit-trail-view.vercel.app'],
+    ['PRODUCTION_URL', 'http://commit-trail-view.vercel.app/'],
+    ['PRODUCTION_URL', 'https://user@commit-trail-view.vercel.app/'],
+    ['PRODUCTION_URL', 'https://commit-trail-view.vercel.app/path'],
+  ]) {
+    const other = fixture();
+    other.api.settings[name] = value;
+    await assert.rejects(
+      publishRelease(other.api),
+      new RegExp(`Invalid release configuration: ${name}`),
+    );
+    assert.equal(other.state.calls.length, 0);
+  }
+});
+
+test('release settings live in one file that the script reads without workflow input', async () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const settings = JSON.parse(read('./release.config.json'));
+  assert.deepEqual(Object.keys(settings), [
+    'VERCEL_TEAM',
+    'VERCEL_PROJECT',
+    'PRODUCTION_URL',
+  ]);
+  assert.equal(serviceConfig(settings).productionUrl, settings.PRODUCTION_URL);
+
+  // A re-run of an older run uses its old workflow file with this script, so
+  // the call without settings must keep working.
+  const workflow = read('../workflows/release.yml');
+  assert.match(workflow, /inspectDeployment\(\{ github, context, core \}\)/);
+  assert.match(workflow, /publishRelease\(\{ github, context, core \}\)/);
+  const f = fixture();
+  delete f.api.settings;
+  assert.equal((await inspectDeployment(f.api)).eligible, true);
+  assert.equal((await publishRelease(f.api)).created, true);
+  assert.ok(f.state.releases[0].body.includes(settings.PRODUCTION_URL));
+
+  const names = /VERCEL_TEAM|VERCEL_PROJECT|PRODUCTION_URL/;
+  assert.doesNotMatch(workflow, names);
+  assert.doesNotMatch(read('../workflows/production-release.yml'), names);
+  assert.doesNotMatch(
+    read('./release.mjs'),
+    /han41858\\?\.vercel|commit-trail-view|vercel\.com\/han41858/,
   );
 });
 

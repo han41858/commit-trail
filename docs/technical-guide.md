@@ -204,8 +204,9 @@ Vercel Git Integration은 작업 브랜치에 푸시하면 프리뷰를 빌드�
 Vercel Deployment Checks가 필요하다.
 
 Actions의 표시 이름은 한국어를 우선한다. 워크플로 파일명·Job ID·환경 변수와 필수 검사 **Test and build**의
-이름은 기존 연동에 사용한다. 기존 **AI development** 실행은 재실행될 수 있으므로 예전 이름도 중단 복구와
-실행 제목 판별에서 지원한다. 옛 이름의 실행을 재개하거나 재실행할 필요가 없어졌을 때 두 호환 경로를 함께 검토한다. 앱의
+이름은 기존 연동에 사용한다. `workflow_run`·스크립트·테스트가 참조하는 워크플로 이름과 실행 제목은 식별자이므로,
+바꿀 때는 모든 참조를 같은 PR에서 함께 갱신한다. 중단 복구와 실행 제목 판별은 현재 이름 **AI 자동 개발**과
+`AI 자동 개발 · 이슈 #번호` 형식의 실행 제목만 인식한다. 앱의
 Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 실행 이름은 GitHub가 반환한 그대로 표시한다.
 
 ### 요청형 PR 프리뷰
@@ -364,9 +365,9 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 후속 작업은 이 Environment를 사용한다. 다음 세 Secret은 여기에 두고 Repository Secrets 사본을 삭제한다.
 
 - `OPENAI_API_KEY`: [OpenAI API 키](https://platform.openai.com/api-keys)로 설정한다. Codex는 Responses API와
-  기본 모델 `gpt-6.2-sol`을 사용한다. 모델 ID는 [공식 Codex 카탈로그](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json)에서 확인한다.
+  `AI_CODEX_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Codex 카탈로그](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json)에서 확인한다.
 - `ANTHROPIC_API_KEY`: [Claude Console](https://console.anthropic.com/settings/keys)의 키로 설정한다. Claude는
-  Messages API와 기본 모델 `claude-sonnet-5-5`를 사용한다. 모델 ID는 [공식 Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/model.py)에서 확인한다.
+  Messages API와 `AI_CLAUDE_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/model.py)에서 확인한다.
 - `AI_AUTOMATION_TOKEN`: `han41858/commit-trail`로 범위를 제한한 fine-grained PAT를 사용한다. **Contents**,
   **Pull requests**, **Workflows**는 읽기/쓰기, **Actions**, **Secrets**, **Environments**는 읽기 권한을 준다.
   Workflows 쓰기는 `.github/workflows/` 커밋에 필요하고 읽기 권한은 Secret 값이 아닌 격리 메타데이터를 검사한다.
@@ -374,9 +375,12 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
   [GitHub PAT 안내](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)를 참조한다.
 
 **Settings → Secrets and variables → Actions → Variables**의 저장소 Actions 변수 `AI_CODEX_MODEL`과
-`AI_CLAUDE_MODEL`은 기본 모델보다 우선한다. 예를 들어 Claude에 Opus를 사용하려면 `AI_CLAUDE_MODEL`을
-`claude-opus-5-5`로 설정한다. 개발·리뷰 역할은 그대로이고 해당 공급자 모델만 바뀐다. 이전 ID를 지정한 변수가
-있으면 갱신하거나 삭제한다. 선택한 모델은 구조화 출력과 도구 호출을 지원해야 하며 API 계정의 접근 권한도
+`AI_CLAUDE_MODEL`은 필수이며 모델 이름은 이 두 변수에서만 관리한다. 코드에 내장된 기본 모델은 없다. 한 실행에서
+한 공급자가 개발하고 다른 공급자가 리뷰하므로 두 변수가 모두 필요하다. 변수가 없거나 값이 비어 있으면(공백만
+있는 값 포함) 컨트롤러는 모델을 호출하기 전에 `needs_human`으로 중단하고 설정할 변수 이름을 상태 댓글에 기록한다.
+변수를 설정한 뒤 수동 재개한다. 모델을 호출하지 않는 CI 후속 처리·중단 복구·선행 작업 확인은 이 변수 없이
+동작한다. 예를 들어 Claude에 Opus를 사용하려면 `AI_CLAUDE_MODEL`을 `claude-opus-5-5`로 설정한다. 개발·리뷰 역할은
+그대로이고 해당 공급자 모델만 바뀐다. 이전 ID를 지정한 변수가 있으면 갱신한다. 선택한 모델은 구조화 출력과 도구 호출을 지원해야 하며 API 계정의 접근 권한도
 필요하다. 사용할 수 없는 모델이면 공급자 오류를 기록하고 중단하며 다른 모델로 자동 전환하지 않는다.
 
 기본 `GITHUB_TOKEN`은 상태·리뷰 댓글·Draft 해제에 사용한다. 브랜치·커밋·PR 게시와 스쿼시 머지에는
@@ -478,8 +482,8 @@ Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단�
 Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
 기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
@@ -536,9 +540,23 @@ Vercel에서 GitHub 배포 기록을 켠다(`gitProviderOptions.createDeployment
 CLI는 필요하지 않으며 게시 작업만 `contents: write`를 받는다.
 
 워크플로는 GitHub에 저장된 Vercel 봇의 배포와 성공 상태, 팀·프로젝트 대시보드 URL, 배포 SHA가 `main`에
-속하는지 검증한다. 대시보드 경로와 생성된 배포 호스트는 `TEAM` 값 `han41858` 및 정확한 프로젝트 이름
-`commit-trail`과 일치해야 한다. 공개 Production 도메인도 배포 URL로 허용한다. 팀 URL을 바꿀 때는 공유 `TEAM`
-설정을 갱신한다. 배포된 커밋이 아니라 보호된 기본 브랜치 `main`에서 자동화 코드를 읽고 검증 작업이 확인한 정확한
+속하는지 검증한다. 대시보드 경로와 생성된 배포 호스트는 설정한 팀·프로젝트 이름과 정확히 일치해야 한다. 공개
+Production 도메인도 배포 URL로 허용한다.
+
+배포 서비스 식별자는 `.github/scripts/release.config.json` 한 곳에서만 관리하며, 자동 실행과 수동 복구가 같은
+값을 쓴다. 검증 코드에는 값을 문자열로 넣지 않는다. 설정 파일은 검증 스크립트와 같은 `main` 커밋에서 읽으므로
+이전 실행을 재실행해도 스크립트와 설정이 어긋나지 않는다.
+
+| 설정             | 용도                                               |
+| ---------------- | -------------------------------------------------- |
+| `VERCEL_TEAM`    | 대시보드 경로와 생성된 배포 호스트의 팀 이름       |
+| `VERCEL_PROJECT` | 대시보드 경로와 생성된 배포 호스트의 프로젝트 이름 |
+| `PRODUCTION_URL` | 공개 Production 주소(릴리즈 노트와 배포 URL 허용)  |
+
+값이 없거나 비어 있거나 형식이 맞지 않으면 기본값으로 대체하지 않고, 배포 기록을 조회하거나 태그·릴리즈를 쓰기
+전에 오류로 중단한다. 팀 URL·프로젝트 이름·Production 도메인을 바꿀 때는 이 파일을 갱신한다.
+
+배포된 커밋이 아니라 보호된 기본 브랜치 `main`에서 자동화 코드를 읽고 검증 작업이 확인한 정확한
 자동화 커밋으로 게시한다.
 
 성공한 Production의 **실제 배포 커밋**에 `rel-YYYYMMDDHHmmss` 태그와 GitHub Release를 만든다. 태그에는 확인한
