@@ -149,6 +149,10 @@ export class History {
   private nextPage = 0;
   private forwardWindow: Commit[] = [];
   private activity = new Map<string, number>();
+  private latestActivity = new Map<
+    string,
+    { time: number; deleted: boolean }
+  >();
   private activityCursor: string | undefined;
   private activityRequested = new Set<string>();
   private activityNext = true;
@@ -287,6 +291,7 @@ export class History {
     this.seenPush = undefined;
     this.syncedPush = undefined;
     this.activity.clear();
+    this.latestActivity.clear();
     this.activityCursor = undefined;
     this.activityRequested.clear();
     this.activityNext = true;
@@ -316,7 +321,7 @@ export class History {
       sideCommits: this.sideCommits,
     });
     const range = this.historyRange();
-    if (range && this.activityNeeded(range))
+    if (range && this.activityNeeded(range, patch.branches))
       frontiers.push({ sha: range.anchor, sources: ['activity'] });
     const commits = changed
       ? [...this.commits.values()]
@@ -354,25 +359,50 @@ export class History {
   private historyRange() {
     return historyRange(this.commits, this.historyHead, this.forwardWindow);
   }
-  private activityNeeded(range: { min: number; max: number }) {
+  private activityCandidates(
+    range: { min: number; max: number },
+    branches = this.snapshot.branches,
+  ) {
+    const listed =
+      !this.refsNext && !this.branchScan
+        ? new Set(branches.map(({ name }) => name))
+        : undefined;
+    const candidates: [string, number][] = [];
+    for (const [name, latest] of this.latestActivity) {
+      if (name === this.snapshot.base || this.deletedRefs.has(name)) continue;
+      const admitted = this.admitted.get(name);
+      if (admitted !== undefined && range.min >= admitted) continue;
+      let time = this.activity.get(name);
+      if (latest.deleted) {
+        if (listed && !listed.has(name)) continue;
+        // A listed ref may have been recreated before the activity feed caught up.
+        if (time === undefined || (listed && time < range.min))
+          time = latest.time;
+      }
+      if (
+        time !== undefined &&
+        time >= range.min &&
+        (!this.snapshot.reverse || time <= range.max)
+      )
+        candidates.push([name, time]);
+    }
+    return candidates;
+  }
+  private activityNeeded(
+    range: { min: number; max: number },
+    branches?: Branch[],
+  ) {
     if (
       this.snapshot.discoveryError ||
       (this.snapshot.reverse && this.nextPage > 0)
     )
       return false;
-    if (
-      [...this.activity].some(
-        ([name, time]) =>
-          name !== this.snapshot.base &&
-          !this.deletedRefs.has(name) &&
-          (this.admitted.get(name) === undefined ||
-            range.min < this.admitted.get(name)!) &&
-          time >= range.min &&
-          (!this.snapshot.reverse || time <= range.max),
-      )
-    )
-      return true;
-    return this.activityNext && this.oldestActivity >= range.min;
+    // Keep reading at the inclusive boundary: a later page can contain a
+    // creation or push tied with a deletion that is currently filtered out.
+    return (
+      (this.activityNext && this.oldestActivity >= range.min) ||
+      this.activityCandidates(range, branches).length > 0
+    );
   }
   private async discoverActive(signal: AbortSignal) {
     if (this.discoveryTask && !this.discoveryTask.signal.aborted)
@@ -416,35 +446,39 @@ export class History {
           const time = Date.parse(event.timestamp);
           if (!Number.isFinite(time)) continue;
           this.oldestActivity = Math.min(this.oldestActivity, time);
+          const deleted = event.activity_type === 'branch_deletion';
           if (
-            ![
-              'push',
-              'pr_merge',
-              'merge_queue_merge',
-              'force_push',
-              'branch_creation',
-            ].includes(event.activity_type) ||
-            !event.ref.startsWith('refs/heads/')
+            !event.ref.startsWith('refs/heads/') ||
+            (!deleted &&
+              ![
+                'push',
+                'pr_merge',
+                'merge_queue_merge',
+                'force_push',
+                'branch_creation',
+              ].includes(event.activity_type))
           )
             continue;
           const name = event.ref.slice('refs/heads/'.length);
-          this.activity.set(
-            name,
-            Math.max(this.activity.get(name) ?? -Infinity, time),
-          );
+          const latest = this.latestActivity.get(name);
+          // Activity is newest first. A same-time live event means deletion
+          // is not conclusive, even if the two events are on different pages.
+          if (!latest) this.latestActivity.set(name, { time, deleted });
+          else if (time === latest.time && !deleted) latest.deleted = false;
+          if (!deleted)
+            this.activity.set(
+              name,
+              Math.max(this.activity.get(name) ?? -Infinity, time),
+            );
         }
       }
-      const candidates = [...this.activity]
-        .filter(
-          ([name, time]) =>
-            name !== this.snapshot.base &&
-            !this.deletedRefs.has(name) &&
-            (this.admitted.get(name) === undefined ||
-              range.min < this.admitted.get(name)!) &&
-            time >= range.min &&
-            (!this.snapshot.reverse || time <= range.max),
+      const candidates = this.activityCandidates(range)
+        .sort(
+          ([a, aTime], [b, bTime]) =>
+            // Deletion-only fallback work must not displace live activity.
+            Number(this.activity.has(b)) - Number(this.activity.has(a)) ||
+            bTime - aTime,
         )
-        .sort((a, b) => b[1] - a[1])
         .slice(0, 3);
       const results = await Promise.allSettled(
         candidates.map(async ([name]) => {
@@ -557,6 +591,8 @@ export class History {
       branchesPage(this.snapshot.repo, this.refsPage + 1, this.token, signal));
     this.current(signal);
     if (refreshVersion !== this.snapshot.refreshVersion) return;
+    if (!Array.isArray(result.data))
+      throw new Error('Branch list returned invalid data.');
     this.refsPage++;
     this.refsNext = result.next;
     if (!result.next) this.catalogComplete = true;
@@ -696,7 +732,8 @@ export class History {
         (ref) =>
           (ref.name === this.snapshot.base ||
             previous.has(ref.name) ||
-            this.catalogComplete) &&
+            this.catalogComplete ||
+            this.latestActivity.get(ref.name)?.deleted) &&
           previous.get(ref.name)?.commit.sha !== ref.commit.sha,
       );
       const results = await Promise.allSettled(

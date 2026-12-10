@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { History } from './history';
+import { CommitInfoStore } from './CommitInfoStore';
 import { layout, ROW, type Commit } from '../shared/model';
 import { visibleHistorySources } from '../graph/graphView';
 const commit = (sha: string, ...parents: string[]): Commit => ({
@@ -1688,6 +1689,195 @@ const cursorResponse = (data: unknown, cursor?: string) =>
           Link: `<https://api.github.com/repositories/123/activity?after=${encodeURIComponent(cursor)}>; rel="next"`,
         }
       : {},
+  });
+
+const deletion = (name: string, date: string) => ({
+  ...push(name, date),
+  activity_type: 'branch_deletion',
+});
+const creation = (name: string, date: string) => ({
+  ...push(name, date),
+  activity_type: 'branch_creation',
+});
+const branchLookups = (requests: URL[]) =>
+  requests.filter((url) => url.pathname.includes('/branches/'));
+const discoveryBase = () =>
+  response([dated('m', '2026-10-29', 'root'), dated('root', '2026-10-25')]);
+
+test('a complete catalog avoids all 25 deleted-name lookups across discovery batches', async () => {
+  const names = Array.from({ length: 25 }, (_, i) => `removed-${i}`);
+  for (const withDeletions of [false, true]) {
+    const info = new CommitInfoStore();
+    try {
+      await using(
+        (url) => {
+          if (url.pathname.endsWith('/activity')) {
+            const older = url.searchParams.has('after');
+            const group = older ? names.slice(13) : names.slice(0, 13);
+            return cursorResponse(
+              [
+                ...(withDeletions
+                  ? group.map((name) =>
+                      deletion(name, older ? '2026-10-27' : '2026-10-29'),
+                    )
+                  : []),
+                ...group.map((name) =>
+                  push(name, older ? '2026-10-26' : '2026-10-28'),
+                ),
+              ],
+              older ? undefined : 'older',
+            );
+          }
+          if (url.pathname.endsWith('/commits')) return discoveryBase();
+          if (url.pathname.endsWith('/actions/runs'))
+            return response({ workflow_runs: [] });
+          if (/\/(tags|releases)$/.test(url.pathname)) return response([]);
+        },
+        async (h, requests) => {
+          await Promise.all([
+            h.open('a/b', 'token'),
+            info.open('a/b', 'token'),
+          ]);
+          // These are mock HTTP request counts, not GitHub Core quota readings.
+          assert.equal(requests.length, withDeletions ? 7 : 10);
+          assert.equal(branchLookups(requests).length, withDeletions ? 0 : 3);
+          for (let batch = 0; batch < 8; batch++)
+            await h.loadMore(['activity']);
+          // The mock returns 404 for every per-name branch request.
+          assert.equal(branchLookups(requests).length, withDeletions ? 0 : 25);
+          assert.deepEqual(
+            requests
+              .filter((url) => url.pathname.endsWith('/activity'))
+              .map((url) => url.searchParams.get('after')),
+            [null, 'older'],
+          );
+          assert.equal(h.getSnapshot().discoveryError, '');
+          assert.equal(h.getSnapshot().more, false);
+        },
+      );
+    } finally {
+      info.cancel();
+    }
+  }
+});
+
+test('discovery still checks a deleted name when the branch list is partial', async () => {
+  await using(
+    (url) => {
+      // Keep the initial base selection from independently probing master.
+      if (url.pathname.endsWith('/branches'))
+        return response([ref('main', 'm'), ref('master', 'm')], true);
+      if (url.pathname.endsWith('/activity'))
+        return response([
+          deletion('removed', '2026-10-28'),
+          push('removed', '2026-10-27'),
+        ]);
+      if (url.pathname.endsWith('/commits')) return discoveryBase();
+    },
+    async (h, requests) => {
+      await h.open('a/b');
+      assert.equal(h.getSnapshot().moreBranches, true);
+      assert.deepEqual(
+        branchLookups(requests).map((url) => url.pathname),
+        ['/repos/a/b/branches/removed'],
+      );
+    },
+  );
+});
+
+test('a failed branch refresh leaves the individual discovery check enabled', async () => {
+  let fail = false;
+  await using(
+    (url) => {
+      if (fail && url.pathname.endsWith('/branches'))
+        return new Response('', { status: 503 });
+      if (url.pathname.endsWith('/activity'))
+        return url.searchParams.has('after')
+          ? cursorResponse([
+              deletion('removed', '2026-10-28'),
+              push('removed', '2026-10-27'),
+            ])
+          : cursorResponse([push('main', '2026-10-29')], 'older');
+      if (url.pathname.endsWith('/commits')) return discoveryBase();
+    },
+    async (h, requests) => {
+      await h.open('a/b');
+      fail = true;
+      assert.match((await h.refresh()).error ?? '', /503/);
+      await h.loadMore(['activity']);
+      assert.deepEqual(
+        branchLookups(requests).map((url) => url.pathname),
+        ['/repos/a/b/branches/removed'],
+      );
+    },
+  );
+});
+
+for (const split of [false, true])
+  test(`a creation tied with deletion still checks the name (${split ? 'across pages' : 'same page'})`, async () => {
+    const time = '2026-10-28T12:00:00Z';
+    await using(
+      (url) => {
+        if (url.pathname.endsWith('/activity')) {
+          if (!split)
+            return cursorResponse([
+              deletion('reborn', time),
+              creation('reborn', time),
+            ]);
+          return url.searchParams.has('after')
+            ? cursorResponse([creation('reborn', time)])
+            : cursorResponse([deletion('reborn', time)], 'tied');
+        }
+        if (url.pathname.endsWith('/branches/reborn'))
+          return response(ref('reborn', 'new-head'));
+        if (url.pathname.endsWith('/commits'))
+          return url.searchParams.get('sha') === 'main'
+            ? discoveryBase()
+            : response([dated('new-head', time, 'root')]);
+      },
+      async (h, requests) => {
+        await h.open('a/b');
+        if (split) {
+          assert.equal(branchLookups(requests).length, 0);
+          await h.loadMore(['activity']);
+        }
+        assert.deepEqual(
+          branchLookups(requests).map((url) => url.pathname),
+          ['/repos/a/b/branches/reborn'],
+        );
+        assert.ok(h.getSnapshot().commits.some((c) => c.sha === 'new-head'));
+      },
+    );
+  });
+
+for (const alreadyListed of [false, true])
+  test(`the catalog supplies the recreated head ${alreadyListed ? 'on open' : 'on refresh'}`, async () => {
+    let listed = alreadyListed;
+    await using(
+      (url) => {
+        if (url.pathname.endsWith('/branches'))
+          return response([
+            ref('main', 'm'),
+            ...(listed ? [ref('reborn', 'new-head')] : []),
+          ]);
+        if (url.pathname.endsWith('/activity'))
+          return response([deletion('reborn', '2026-10-28')]);
+        if (url.pathname.endsWith('/commits'))
+          return url.searchParams.get('sha') === 'main'
+            ? discoveryBase()
+            : response([dated('new-head', '2026-10-29', 'root')]);
+      },
+      async (h, requests) => {
+        await h.open('a/b');
+        if (!alreadyListed) {
+          assert.ok(!h.getSnapshot().commits.some((c) => c.sha === 'new-head'));
+          listed = true;
+          assert.equal((await h.refresh()).error, undefined);
+        }
+        assert.ok(h.getSnapshot().commits.some((c) => c.sha === 'new-head'));
+        assert.equal(branchLookups(requests).length, 0);
+      },
+    );
   });
 
 test('PR and merge queue updates discover 21.x and 20.x after the active 22.x branch', async () => {
