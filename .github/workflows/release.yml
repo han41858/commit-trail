@@ -20,6 +20,13 @@ permissions:
   deployments: read
   statuses: read
 
+# The only place for the deployment-service identifiers. Both the automatic and
+# manual paths use them; release.mjs fails on a missing value without a default.
+env:
+  VERCEL_TEAM: han41858
+  VERCEL_PROJECT: commit-trail
+  PRODUCTION_URL: https://commit-trail-view.vercel.app/
+
 jobs:
   inspect:
     name: 프로덕션 배포 확인
@@ -51,7 +58,7 @@ jobs:
         with:
           script: |
             const { inspectDeployment } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release.mjs`);
-            const result = await inspectDeployment({ github, context, core });
+            const result = await inspectDeployment({ github, context, core, env: process.env });
             core.setOutput('eligible', String(result.eligible));
             if (result.eligible) core.setOutput('sha', result.sha);
 
@@ -81,5 +88,5 @@ jobs:
         with:
           script: |
             const { publishRelease } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release.mjs`);
-            const result = await publishRelease({ github, context, core });
+            const result = await publishRelease({ github, context, core, env: process.env });
             core.notice(JSON.stringify(result));

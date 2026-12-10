@@ -1,11 +1,5 @@
 const REPOSITORY = 'han41858/commit-trail';
 const VERCEL_BOT_ID = 35613825;
-const TEAM = 'han41858';
-const PROJECT = 'commit-trail';
-const DEPLOYMENT_HOST = new RegExp(
-  `^${PROJECT}-[a-z0-9]+-${TEAM}\\.vercel\\.app$`,
-);
-const PRODUCTION_URL = 'https://commit-trail-view.vercel.app/';
 const TAG = /^rel-\d{14}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const productionRelease = (release) =>
@@ -23,6 +17,44 @@ const vercelBot = (user) =>
   user?.id === VERCEL_BOT_ID &&
   user.login === 'vercel[bot]' &&
   user.type === 'Bot';
+
+// The deployment-service identifiers are set only in the `env` block of
+// .github/workflows/release.yml. A missing value is an error, never a default.
+export function serviceConfig(env) {
+  const read = (name) => {
+    const value = typeof env?.[name] === 'string' ? env[name].trim() : '';
+    if (!value) throw new Error(`Missing release configuration: ${name}.`);
+    return value;
+  };
+  const slug = (name) => {
+    const value = read(name);
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
+      throw new Error(`Invalid release configuration: ${name}.`);
+    return value;
+  };
+  const team = slug('VERCEL_TEAM');
+  const project = slug('VERCEL_PROJECT');
+  const address = read('PRODUCTION_URL');
+  const production = URL.canParse(address) ? new URL(address) : null;
+  if (
+    !production ||
+    production.protocol !== 'https:' ||
+    production.port ||
+    production.username ||
+    production.password ||
+    production.pathname !== '/' ||
+    production.search ||
+    production.hash
+  )
+    throw new Error('Invalid release configuration: PRODUCTION_URL.');
+  return {
+    team,
+    project,
+    productionUrl: production.href,
+    productionHost: production.hostname,
+    deploymentHost: new RegExp(`^${project}-[a-z0-9]+-${team}\\.vercel\\.app$`),
+  };
+}
 
 export function releaseTag(timestamp) {
   const date = new Date(timestamp);
@@ -46,7 +78,7 @@ export function releaseTag(timestamp) {
   );
 }
 
-function dashboardUrl(status) {
+function dashboardUrl(status, config) {
   for (const value of [status.log_url, status.target_url]) {
     try {
       const url = new URL(value);
@@ -58,8 +90,8 @@ function dashboardUrl(status) {
         !url.username &&
         !url.password &&
         path.length === 3 &&
-        path[0] === TEAM &&
-        path[1] === PROJECT &&
+        path[0] === config.team &&
+        path[1] === config.project &&
         /^(?:dpl_)?[A-Za-z0-9]+$/.test(path[2])
       )
         return url.href;
@@ -70,7 +102,7 @@ function dashboardUrl(status) {
   return null;
 }
 
-function deploymentUrl(value) {
+function deploymentUrl(value, config) {
   const url = new URL(value);
   if (
     url.protocol !== 'https:' ||
@@ -78,8 +110,8 @@ function deploymentUrl(value) {
     url.username ||
     url.password ||
     !(
-      url.hostname === new URL(PRODUCTION_URL).hostname ||
-      DEPLOYMENT_HOST.test(url.hostname)
+      url.hostname === config.productionHost ||
+      config.deploymentHost.test(url.hostname)
     )
   ) {
     throw new Error('Unexpected deployment URL.');
@@ -87,9 +119,10 @@ function deploymentUrl(value) {
   return url.href;
 }
 
-export async function inspectDeployment({ github, context, core }) {
+export async function inspectDeployment({ github, context, core, env }) {
   if (`${context.repo.owner}/${context.repo.repo}` !== REPOSITORY)
     throw new Error('Unexpected repository.');
+  const config = serviceConfig(env);
   const manual = context.eventName === 'workflow_dispatch';
   if (!manual && context.eventName !== 'deployment_status')
     throw new Error('Unexpected workflow event.');
@@ -158,7 +191,7 @@ export async function inspectDeployment({ github, context, core }) {
   }
   if (status.state !== 'success' || !vercelBot(status.creator))
     throw new Error('Deployment success was not confirmed by Vercel.');
-  let dashboard = dashboardUrl(status);
+  let dashboard = dashboardUrl(status, config);
   if (!dashboard) {
     // Vercel's deployment status links point to the deployment itself. The
     // authenticated commit status supplies the team/project dashboard link.
@@ -176,7 +209,7 @@ export async function inspectDeployment({ github, context, core }) {
         commitStatus.context === 'Vercel' &&
         vercelBot(commitStatus.creator)
       ) {
-        dashboard = dashboardUrl(commitStatus);
+        dashboard = dashboardUrl(commitStatus, config);
         if (dashboard) break;
       }
     }
@@ -185,7 +218,7 @@ export async function inspectDeployment({ github, context, core }) {
     throw new Error(
       'Deployment status does not identify the expected Vercel team and project.',
     );
-  const url = deploymentUrl(status.environment_url);
+  const url = deploymentUrl(status.environment_url, config);
   releaseTag(status.created_at);
   const { data: comparison } = await github.rest.repos.compareCommits({
     ...params(context),
@@ -201,6 +234,7 @@ export async function inspectDeployment({ github, context, core }) {
     successAt: status.created_at,
     deploymentUrl: url,
     dashboardUrl: dashboard,
+    productionUrl: config.productionUrl,
   };
 }
 
@@ -294,8 +328,8 @@ export async function pruneProductionReleases({
   return { kept, deleted };
 }
 
-export async function publishRelease({ github, context, core }) {
-  const deployment = await inspectDeployment({ github, context, core });
+export async function publishRelease({ github, context, core, env }) {
+  const deployment = await inspectDeployment({ github, context, core, env });
   if (!deployment.eligible) return deployment;
   const scope = params(context),
     sha = deployment.sha;
@@ -414,7 +448,7 @@ export async function publishRelease({ github, context, core }) {
     `<!-- commit-trail-deployment:${deployment.deploymentId} -->`,
     '## Production deployment',
     `- Commit: [\`${sha.slice(0, 7)}\`](https://github.com/${REPOSITORY}/commit/${sha})`,
-    `- Production: ${PRODUCTION_URL}`,
+    `- Production: ${deployment.productionUrl}`,
     `- Deployment: ${deployment.deploymentUrl}`,
     `- Build logs: ${deployment.dashboardUrl}`,
     `- Successful deployment: ${new Date(deployment.successAt).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul', hour12: false })} (Asia/Seoul)`,
