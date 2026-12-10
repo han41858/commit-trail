@@ -19,6 +19,7 @@ import {
 import { jobResult } from './ai-development/messages.mjs';
 import { resolveEdits } from './ai-development/workspace.mjs';
 import { config, modelNames } from './ai-development/config.mjs';
+import { commonState } from './ai-development/common-state.mjs';
 
 const testModelNames = {
   codex: 'test-codex-model',
@@ -440,6 +441,7 @@ test('a developer blocker explains the stop on the Issue without starting review
   assert.doesNotMatch(body, /@example|<!-- model text -->/);
   assert.match(body, /actions\/runs\/100\/attempts\/1/);
   const [, encoded] = /<!-- commit-trail-ai-state:(.+) -->/.exec(body);
+  // Without a known writing run the record stays in the old format.
   assert.deepEqual(
     JSON.parse(Buffer.from(encoded, 'base64')),
     JSON.parse(JSON.stringify(state)),
@@ -3170,4 +3172,285 @@ test('required check name matches the CI job, the engine config and the Ruleset'
   assert.equal(config.requiredJob, '테스트 및 빌드');
   assert.ok(ci.includes(`\n    name: ${config.requiredJob}\n`));
   assert.deepEqual(contexts, [config.requiredJob]);
+});
+
+const commonBase = 'b'.repeat(40);
+const commonHead = 'c'.repeat(40);
+const internalState = (overrides = {}) => ({
+  version: 1,
+  issue: 13,
+  developer: 'codex',
+  branch: 'ai/issue-13-codex',
+  base: commonBase,
+  head: commonHead,
+  pull: 14,
+  reviews: [],
+  status: 'reviewing',
+  reason: '현재 HEAD의 리뷰 결과를 기록했습니다.',
+  runId: 100,
+  attempt: 2,
+  ...overrides,
+});
+const recordedAt = new Date('2026-12-10T11:00:00.123Z');
+const writer = { runId: 200, attempt: 1 };
+
+test('common state carries the required fields and only decided conditional fields', () => {
+  assert.deepEqual(commonState(internalState(), recordedAt, writer), {
+    version: 1,
+    issue: 13,
+    status: 'reviewing',
+    runId: 200,
+    attempt: 1,
+    updatedAt: '2026-12-10T11:00:00Z',
+    pullNumber: 14,
+    base: commonBase,
+    head: commonHead,
+    phase: 'review',
+    developer: 'codex',
+    reviewer: 'claude',
+  });
+  // Before a PR and a branch commit exist, those fields are left out.
+  const early = commonState(
+    internalState({ status: 'queued', pull: null, head: commonBase }),
+    recordedAt,
+    writer,
+  );
+  assert.deepEqual(Object.keys(early), [
+    'version',
+    'issue',
+    'status',
+    'runId',
+    'attempt',
+    'updatedAt',
+    'base',
+    'developer',
+    'reviewer',
+  ]);
+  for (const value of Object.values(early))
+    assert.ok(value !== null && value !== '');
+});
+
+test('common status maps every internal state to the shared status values', () => {
+  const cases = [
+    [{ status: 'queued' }, 'queued', undefined, undefined],
+    [{ status: 'developing' }, 'developing', 'development', undefined],
+    [{ status: 'revising' }, 'developing', 'revision', undefined],
+    [{ status: 'reviewing' }, 'reviewing', 'review', undefined],
+    [{ status: 'merging' }, 'waiting_merge', 'merge', undefined],
+    [{ status: 'awaiting_ci' }, 'waiting_ci', 'ci', undefined],
+    [
+      { status: 'recovering_base' },
+      'recovering_base',
+      'base_refresh',
+      undefined,
+    ],
+    [{ status: 'merged' }, 'completed', undefined, undefined],
+    [
+      { status: 'awaiting_preview' },
+      'needs_human',
+      undefined,
+      'awaiting_preview',
+    ],
+    [
+      { status: 'needs_human', mergeCommit: 'd'.repeat(40) },
+      'merged',
+      'completion',
+      undefined,
+    ],
+    [
+      {
+        status: 'needs_human',
+        reasonCode: 'waiting_dependency',
+        waitingForDependencies: true,
+      },
+      'waiting_dependency',
+      undefined,
+      undefined,
+    ],
+    [
+      {
+        status: 'needs_human',
+        awaitingCI: true,
+        ciFailed: true,
+        ciStatus: 'failure',
+        reasonCode: 'failure',
+      },
+      'ci_failed',
+      'ci',
+      'failure',
+    ],
+    [
+      {
+        status: 'needs_human',
+        awaitingCI: true,
+        ciFailed: false,
+        ciStatus: 'approval_required',
+      },
+      'needs_human',
+      'ci',
+      'approval_required',
+    ],
+    [
+      { status: 'needs_human', reasonCode: 'stopped' },
+      'stopped',
+      undefined,
+      'stopped',
+    ],
+    [{ status: 'needs_human' }, 'needs_human', undefined, 'action_required'],
+    [
+      { status: 'failed', reasonCode: 'interrupted' },
+      'failed',
+      undefined,
+      'interrupted',
+    ],
+    [{ status: 'failed' }, 'failed', undefined, 'automation_error'],
+  ];
+  const shared = new Set([
+    'queued',
+    'waiting_dependency',
+    'developing',
+    'reviewing',
+    'waiting_merge',
+    'waiting_ci',
+    'ci_failed',
+    'repairing_ci',
+    'recovering_base',
+    'needs_human',
+    'failed',
+    'stopped',
+    'merged',
+    'completed',
+  ]);
+  for (const [overrides, status, phase, reasonCode] of cases) {
+    const common = commonState(internalState(overrides), recordedAt, writer);
+    const label = JSON.stringify(overrides);
+    assert.ok(shared.has(common.status), label);
+    assert.equal(common.status, status, label);
+    assert.equal(common.phase, phase, label);
+    assert.equal(common.reasonCode, reasonCode, label);
+    if (['needs_human', 'failed', 'stopped', 'ci_failed'].includes(status)) {
+      assert.match(common.reasonCode, /^[a-z_]+$/, label);
+      assert.equal(common.resumable, true, label);
+      assert.equal(common.reason, internalState().reason, label);
+    } else {
+      assert.equal('resumable' in common, false, label);
+      assert.equal('reason' in common, false, label);
+    }
+  }
+  assert.equal(
+    commonState(
+      internalState({
+        status: 'needs_human',
+        reasonCode: 'model_budget_exhausted',
+      }),
+      recordedAt,
+      writer,
+    ).resumable,
+    false,
+  );
+});
+
+test('a record without a known status or a writing run is written without common', () => {
+  assert.equal(
+    commonState(internalState({ status: 'ready' }), recordedAt, writer),
+    null,
+  );
+  for (const unknown of [
+    undefined,
+    {},
+    { runId: 200 },
+    { runId: 200, attempt: 0 },
+    { runId: '200', attempt: 1 },
+    { runId: NaN, attempt: 1 },
+  ])
+    assert.equal(commonState(internalState(), recordedAt, unknown), null);
+  assert.equal(commonState(internalState(), new Date('invalid'), writer), null);
+});
+
+test('common records the writing run while the internal state keeps its own run', async () => {
+  let body;
+  const github = createTestGitHub({
+    repository: 'owner/repo',
+    token: 'mock',
+    now: () => recordedAt,
+    writer: { runId: 900, attempt: 3 },
+    async request(_url, options) {
+      ({ body } = JSON.parse(options.body));
+      return Response.json({ id: 1 });
+    },
+  });
+  // A follow-up run (dependency wake-up or interruption cleanup) saves a
+  // state that still names the development run it belongs to.
+  const state = internalState({ status: 'merged', runId: 100, attempt: 2 });
+  await github.saveState(13, state, 1);
+  const written = JSON.parse(
+    Buffer.from(/<!-- commit-trail-ai-state:(.+) -->/.exec(body)[1], 'base64'),
+  );
+  assert.equal(written.runId, 100);
+  assert.equal(written.attempt, 2);
+  assert.equal(written.common.runId, 900);
+  assert.equal(written.common.attempt, 3);
+  assert.equal(written.common.status, 'completed');
+  assert.match(body, /actions\/runs\/100\/attempts\/2/);
+
+  const runner = readFileSync(
+    new URL('./ai-development/run.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    runner,
+    /writer: \{\n\s+runId: Number\(env\.GITHUB_RUN_ID\),\n\s+attempt: Number\(env\.GITHUB_RUN_ATTEMPT\),/,
+  );
+});
+
+test('state comments add common on write and old comments without it still load', async () => {
+  const comments = [];
+  const github = createTestGitHub({
+    repository: 'owner/repo',
+    token: 'mock',
+    now: () => recordedAt,
+    writer,
+    async request(url, options = {}) {
+      if (options.method === 'POST' || options.method === 'PATCH') {
+        const { body } = JSON.parse(options.body);
+        comments[0] = {
+          id: 1,
+          body,
+          user: { login: 'github-actions[bot]' },
+        };
+        return Response.json(comments[0]);
+      }
+      return Response.json(comments);
+    },
+  });
+  const decode = () =>
+    JSON.parse(
+      Buffer.from(
+        /<!-- commit-trail-ai-state:(.+) -->/.exec(comments[0].body)[1],
+        'base64',
+      ),
+    );
+  const state = internalState();
+
+  // An old comment has no common object and is read as before.
+  comments[0] = {
+    id: 1,
+    user: { login: 'github-actions[bot]' },
+    body: `<!-- commit-trail-ai-state:${Buffer.from(JSON.stringify(state)).toString('base64')} -->`,
+  };
+  assert.deepEqual((await github.loadState(13)).state, state);
+
+  await github.saveState(13, state, 1);
+  const written = decode();
+  assert.equal(written.common.updatedAt, '2026-12-10T11:00:00Z');
+  assert.equal(written.common.status, 'reviewing');
+  const { common: _common, ...internal } = written;
+  assert.deepEqual(internal, state);
+
+  // The engine never sees common, and a later write rebuilds it.
+  const loaded = (await github.loadState(13)).state;
+  assert.deepEqual(loaded, state);
+  await github.saveState(13, { ...loaded, status: 'merged' }, 1);
+  assert.equal(decode().common.status, 'completed');
+  assert.equal(decode().status, 'merged');
 });

@@ -297,6 +297,46 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
 | `reasonCode: stopped`, `needs_human`, `failed`             | 명시적으로 중단, 사람 조치 필요, 자동화 오류                     |
 | `mergeCommit` + `needs_human`, 또는 `merged`               | 각각 머지 확인 후 Issue 종료 대기, 머지와 Issue 종료 완료        |
 
+상태 표식에는 ai-native의
+[상태 기록 공통 필드](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-state.md)에
+따른 `common` 객체를 함께 기록한다. 내부 상태의 필드 이름과 값은 그대로 두고, 기록할 때마다 내부 상태에서
+`common`을 새로 만든다. 엔진은 `common`을 읽지 않으며 `common`이 없는 기존 상태 댓글도 그대로 읽는다.
+
+- 필수 필드 `version`(`1`), `issue`, `status`, `runId`, `attempt`, `updatedAt`을 기록한다. `common.runId`와
+  `common.attempt`는 이 기록을 쓴 Actions 실행(`GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`)이다. 내부 상태의 `runId`·
+  `attempt`는 엔진이 복구 대상 실행을 식별하는 값이므로, 선행 작업 확인이나 중단 복구가 기록할 때는 서로 다르다.
+- `pullNumber`는 PR이 생긴 뒤, `head`는 작업 브랜치 HEAD가 기준 커밋과 달라진 뒤 기록한다. `base`, `developer`,
+  `reviewer`는 값이 유효할 때 기록한다. `model`은 상태에 확인된 값이 없어 기록하지 않는다.
+- `reasonCode`를 기록하는 상태에는 `reason`과 `resumable`도 기록한다. `resumable`은 모델 호출 한도에 도달한
+  `model_budget_exhausted`만 `false`다.
+- 기록하는 실행의 ID·시도 번호를 알 수 없거나 아래 표에 없는 내부 상태이면 `common`을 기록하지 않는다.
+
+| 내부 상태                                 | `common.status`      | `common.phase` | `common.reasonCode`                          |
+| ----------------------------------------- | -------------------- | -------------- | -------------------------------------------- |
+| `queued`                                  | `queued`             | 생략           | 생략                                         |
+| `developing`                              | `developing`         | `development`  | 생략                                         |
+| `revising`                                | `developing`         | `revision`     | 생략                                         |
+| `reviewing`                               | `reviewing`          | `review`       | 생략                                         |
+| `merging`                                 | `waiting_merge`      | `merge`        | 생략                                         |
+| `awaiting_ci`                             | `waiting_ci`         | `ci`           | 생략                                         |
+| `recovering_base`                         | `recovering_base`    | `base_refresh` | 생략                                         |
+| `awaiting_preview`                        | `needs_human`        | 생략           | `awaiting_preview`                           |
+| `needs_human` + `mergeCommit`             | `merged`             | `completion`   | 생략                                         |
+| `needs_human` + 선행 작업 대기            | `waiting_dependency` | 생략           | 생략                                         |
+| `needs_human` + `awaitingCI` + `ciFailed` | `ci_failed`          | `ci`           | `ciStatus` 값                                |
+| `needs_human` + `awaitingCI`(실패 아님)   | `needs_human`        | `ci`           | `ciStatus` 값                                |
+| `needs_human` + `reasonCode: stopped`     | `stopped`            | 생략           | `stopped`                                    |
+| 그 밖의 `needs_human`                     | `needs_human`        | 생략           | 내부 `reasonCode`, 없으면 `action_required`  |
+| `failed`                                  | `failed`             | 생략           | 내부 `reasonCode`, 없으면 `automation_error` |
+| `merged`                                  | `completed`          | 생략           | 생략                                         |
+
+`common.reasonCode`에 쓰는 값은 `action_required`, `automation_error`, `interrupted`, `stopped`,
+`awaiting_preview`, `manual_policy_merge`, `model_budget_exhausted`와 CI 확인 결과 `failure`, `cancelled`,
+`approval_required`, `unconfirmed`다.
+
+내부 `merged`는 머지와 Issue 종료를 모두 확인한 상태이므로 공통 규격의 `completed`에 대응한다. 공통 규격의
+`repairing_ci`에 대응하는 내부 상태는 없다.
+
 #### 자동 개발 Issue 작성과 분할
 
 - Issue에 문제와 목표, 관찰 가능한 완료 조건, 핵심 재현·검증 방법을 적는다. 적용 범위와 유지할 동작은 검토에 필요할 때 덧붙인다. 기존 동작과 새 동작이 겹치면 구현과 회귀

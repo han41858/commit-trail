@@ -9,6 +9,7 @@ import {
 import { agents, config } from './config.mjs';
 import { attemptUrl, executionResult } from './messages.mjs';
 import { verifyCredentialIsolation } from './credentials.mjs';
+import { commonState } from './common-state.mjs';
 
 const bot = 'github-actions[bot]';
 const stateMarker = /<!-- commit-trail-ai-state:([a-zA-Z0-9+/=]+) -->/;
@@ -21,8 +22,13 @@ function plain(value) {
     .replace(/[[\]\x60*_#!~|]/g, '\\$&');
 }
 
-function stateBody(repository, state) {
-  const encoded = Buffer.from(JSON.stringify(state)).toString('base64');
+function stateBody(repository, state, updatedAt, writer) {
+  // `common` is rebuilt on every write and never read back into the engine.
+  const { common: _stale, ...internal } = state;
+  const common = commonState(internal, updatedAt, writer);
+  const encoded = Buffer.from(
+    JSON.stringify(common ? { ...internal, common } : internal),
+  ).toString('base64');
   const status = `**AI 개발 상태** · ` + '`' + state.status + '`';
   const head = `기록된 커밋 ` + '`' + state.head + '`';
   const pull = state.pull
@@ -43,6 +49,9 @@ export function createGitHub({
   expectedDefaultBranch,
   request = fetch,
   sleep = wait,
+  now = () => new Date(),
+  // The Actions run that writes state comments, recorded in `common`.
+  writer,
 }) {
   const repo = `https://api.github.com/repos/${repository}`;
   const [owner, repoName] = repository.split('/');
@@ -859,7 +868,7 @@ export function createGitHub({
         stateMarker.test(body),
       );
       if (!comment) return null;
-      const state = JSON.parse(
+      const { common: _common, ...state } = JSON.parse(
         Buffer.from(comment.body.match(stateMarker)[1], 'base64').toString(),
       );
       if (
@@ -877,7 +886,7 @@ export function createGitHub({
       return { id: comment.id, state };
     },
     async saveState(issue, state, comment) {
-      const body = stateBody(repository, state);
+      const body = stateBody(repository, state, now(), writer);
       const saved = comment
         ? await api(`/issues/comments/${comment}`, {
             method: 'PATCH',
