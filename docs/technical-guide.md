@@ -204,8 +204,9 @@ Vercel Git Integration은 작업 브랜치에 푸시하면 프리뷰를 빌드�
 Vercel Deployment Checks가 필요하다.
 
 Actions의 표시 이름은 한국어를 우선한다. 워크플로 파일명·Job ID·환경 변수와 필수 검사 **Test and build**의
-이름은 기존 연동에 사용한다. 기존 **AI development** 실행은 재실행될 수 있으므로 예전 이름도 중단 복구와
-실행 제목 판별에서 지원한다. 옛 이름의 실행을 재개하거나 재실행할 필요가 없어졌을 때 두 호환 경로를 함께 검토한다. 앱의
+이름은 기존 연동에 사용한다. `workflow_run`·스크립트·테스트가 참조하는 워크플로 이름과 실행 제목은 식별자이므로,
+바꿀 때는 모든 참조를 같은 PR에서 함께 갱신한다. 중단 복구와 실행 제목 판별은 현재 이름 **AI 자동 개발**과
+`AI 자동 개발 · 이슈 #번호` 형식의 실행 제목만 인식한다. 앱의
 Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 실행 이름은 GitHub가 반환한 그대로 표시한다.
 
 ### 요청형 PR 프리뷰
@@ -481,8 +482,8 @@ Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단�
 Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
 기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
