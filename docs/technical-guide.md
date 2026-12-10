@@ -479,8 +479,8 @@ Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단�
 Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
 기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/75cf1b569a022bbef53c2a23a26944a368a79d1f/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
