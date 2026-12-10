@@ -364,9 +364,9 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
 후속 작업은 이 Environment를 사용한다. 다음 세 Secret은 여기에 두고 Repository Secrets 사본을 삭제한다.
 
 - `OPENAI_API_KEY`: [OpenAI API 키](https://platform.openai.com/api-keys)로 설정한다. Codex는 Responses API와
-  기본 모델 `gpt-6.2-sol`을 사용한다. 모델 ID는 [공식 Codex 카탈로그](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json)에서 확인한다.
+  `AI_CODEX_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Codex 카탈로그](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json)에서 확인한다.
 - `ANTHROPIC_API_KEY`: [Claude Console](https://console.anthropic.com/settings/keys)의 키로 설정한다. Claude는
-  Messages API와 기본 모델 `claude-sonnet-5-5`를 사용한다. 모델 ID는 [공식 Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/model.py)에서 확인한다.
+  Messages API와 `AI_CLAUDE_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/model.py)에서 확인한다.
 - `AI_AUTOMATION_TOKEN`: `han41858/commit-trail`로 범위를 제한한 fine-grained PAT를 사용한다. **Contents**,
   **Pull requests**, **Workflows**는 읽기/쓰기, **Actions**, **Secrets**, **Environments**는 읽기 권한을 준다.
   Workflows 쓰기는 `.github/workflows/` 커밋에 필요하고 읽기 권한은 Secret 값이 아닌 격리 메타데이터를 검사한다.
@@ -374,9 +374,12 @@ GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트�
   [GitHub PAT 안내](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)를 참조한다.
 
 **Settings → Secrets and variables → Actions → Variables**의 저장소 Actions 변수 `AI_CODEX_MODEL`과
-`AI_CLAUDE_MODEL`은 기본 모델보다 우선한다. 예를 들어 Claude에 Opus를 사용하려면 `AI_CLAUDE_MODEL`을
-`claude-opus-5-5`로 설정한다. 개발·리뷰 역할은 그대로이고 해당 공급자 모델만 바뀐다. 이전 ID를 지정한 변수가
-있으면 갱신하거나 삭제한다. 선택한 모델은 구조화 출력과 도구 호출을 지원해야 하며 API 계정의 접근 권한도
+`AI_CLAUDE_MODEL`은 필수이며 모델 이름은 이 두 변수에서만 관리한다. 코드에 내장된 기본 모델은 없다. 한 실행에서
+한 공급자가 개발하고 다른 공급자가 리뷰하므로 두 변수가 모두 필요하다. 변수가 없거나 값이 비어 있으면(공백만
+있는 값 포함) 컨트롤러는 모델을 호출하기 전에 `needs_human`으로 중단하고 설정할 변수 이름을 상태 댓글에 기록한다.
+변수를 설정한 뒤 수동 재개한다. 모델을 호출하지 않는 CI 후속 처리·중단 복구·선행 작업 확인은 이 변수 없이
+동작한다. 예를 들어 Claude에 Opus를 사용하려면 `AI_CLAUDE_MODEL`을 `claude-opus-5-5`로 설정한다. 개발·리뷰 역할은
+그대로이고 해당 공급자 모델만 바뀐다. 이전 ID를 지정한 변수가 있으면 갱신한다. 선택한 모델은 구조화 출력과 도구 호출을 지원해야 하며 API 계정의 접근 권한도
 필요하다. 사용할 수 없는 모델이면 공급자 오류를 기록하고 중단하며 다른 모델로 자동 전환하지 않는다.
 
 기본 `GITHUB_TOKEN`은 상태·리뷰 댓글·Draft 해제에 사용한다. 브랜치·커밋·PR 게시와 스쿼시 머지에는
