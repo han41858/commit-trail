@@ -15,6 +15,12 @@ const productionRelease = (release) =>
   /^<!-- (?:commit-trail|gitstream)-production-release:[a-f0-9]{40} -->/m.test(
     release.body || '',
   );
+// Written into the release body only when this automation created the tag
+// itself. Cleanup deletes a tag only with this proof of ownership.
+const ownedTagCommit = (release) =>
+  /^<!-- commit-trail-release-tag:([a-f0-9]{40}) -->$/m.exec(
+    release.body || '',
+  )?.[1] ?? null;
 const params = (context) => ({
   owner: context.repo.owner,
   repo: context.repo.repo,
@@ -280,7 +286,28 @@ export async function pruneProductionReleases({
   if (dryRun)
     return { dryRun: true, kept, planned: older.map(describe), deleted: [] };
   const deleted = [];
+  const tagsKept = [];
   for (const release of older) {
+    // Decide before any write whether the tag is provably this automation's:
+    // the release records the commit it created the tag on, and the tag must
+    // still be a lightweight tag on that commit. Anything else is preserved.
+    const owned = ownedTagCommit(release);
+    let ownsTag = false;
+    if (owned) {
+      try {
+        const { data: ref } = await github.rest.git.getRef({
+          ...scope,
+          ref: `tags/${release.tag_name}`,
+        });
+        ownsTag =
+          ref.ref === `refs/tags/${release.tag_name}` &&
+          ref.object?.type === 'commit' &&
+          ref.object.sha === owned;
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    let releaseDeleted = true;
     try {
       await github.rest.repos.deleteRelease({
         ...scope,
@@ -288,28 +315,32 @@ export async function pruneProductionReleases({
       });
     } catch (error) {
       if (error.status !== 404) throw error;
+      // Someone else removed the release; its tag is theirs to decide.
+      releaseDeleted = false;
     }
     // The tag follows its release. The release goes first so that a failure
     // never leaves a published release without its tag.
-    try {
-      await github.rest.git.deleteRef({
-        ...scope,
-        ref: `tags/${release.tag_name}`,
-      });
-    } catch (error) {
-      const missing =
-        error.status === 404 ||
-        (error.status === 422 &&
-          /reference does not exist/i.test(error.message));
-      if (!missing)
-        throw new Error(
-          `Release ${release.tag_name} was deleted but its tag was not.`,
-          { cause: error },
-        );
-    }
+    if (releaseDeleted && ownsTag) {
+      try {
+        await github.rest.git.deleteRef({
+          ...scope,
+          ref: `tags/${release.tag_name}`,
+        });
+      } catch (error) {
+        const missing =
+          error.status === 404 ||
+          (error.status === 422 &&
+            /reference does not exist/i.test(error.message));
+        if (!missing)
+          throw new Error(
+            `Release ${release.tag_name} was deleted but its tag was not.`,
+            { cause: error },
+          );
+      }
+    } else if (!ownsTag) tagsKept.push(release.tag_name);
     deleted.push(describe(release));
   }
-  return { kept, deleted };
+  return { kept, deleted, tagsKept };
 }
 
 export async function publishRelease({ github, context, core }) {
@@ -374,6 +405,7 @@ export async function publishRelease({ github, context, core }) {
     .sort()
     .at(-1);
   let tag = matching[0];
+  let tagCreated = false;
   if (!tag) {
     for (let offset = 0; offset < 60; offset++) {
       const candidate = releaseTag(
@@ -393,6 +425,7 @@ export async function publishRelease({ github, context, core }) {
           sha,
         });
         tag = candidate;
+        tagCreated = true;
         break;
       } catch (error) {
         if (error.status !== 422) throw error;
@@ -431,6 +464,7 @@ export async function publishRelease({ github, context, core }) {
   const body = [
     `<!-- commit-trail-production-release:${sha} -->`,
     `<!-- commit-trail-deployment:${deployment.deploymentId} -->`,
+    ...(tagCreated ? [`<!-- commit-trail-release-tag:${sha} -->`] : []),
     '## Production deployment',
     `- Commit: [\`${sha.slice(0, 7)}\`](https://github.com/${REPOSITORY}/commit/${sha})`,
     `- Production: ${PRODUCTION_URL}`,
