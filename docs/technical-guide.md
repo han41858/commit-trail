@@ -203,7 +203,7 @@ Vercel Git Integration은 작업 브랜치에 푸시하면 프리뷰를 빌드�
 `main` PR의 필수 검사는 머지를 제어할 뿐, 머지 후 검사까지 Production 도메인 반영을 보류하려면 별도의
 Vercel Deployment Checks가 필요하다.
 
-Actions의 표시 이름은 한국어를 우선한다. 워크플로 파일명·Job ID·환경 변수와 필수 검사 **Test and build**의
+Actions의 표시 이름은 한국어를 우선한다. 워크플로 파일명·Job ID·환경 변수와 필수 검사 **테스트 및 빌드**의
 이름은 기존 연동에 사용한다. `workflow_run`·스크립트·테스트가 참조하는 워크플로 이름과 실행 제목은 식별자이므로,
 바꿀 때는 모든 참조를 같은 PR에서 함께 갱신한다. 중단 복구와 실행 제목 판별은 현재 이름 **AI 자동 개발**과
 `AI 자동 개발 · 이슈 #번호` 형식의 실행 제목만 인식한다. 앱의
@@ -215,7 +215,7 @@ Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 
 AI 작업은 실행 라벨보다 먼저 붙인다. PR은 GitHub가 닫힐 이슈로 인식하는 방식으로 연결한다(예: `Closes #123`).
 문서·CI·자동화 변경은 기본적으로 라벨 없이 검증한다.
 
-**Vercel Preview** 검사는 같은 저장소에서 `main`을 대상으로 열려 있는 PR의 **Test and build**가 통과하면 실행한다.
+**Vercel Preview** 검사는 같은 저장소에서 `main`을 대상으로 열려 있는 PR의 **테스트 및 빌드**가 통과하면 실행한다.
 GitHub에 기록된 Vercel 봇의 `Preview` 배포 SHA를 PR의 현재 HEAD와 대조하고, Vercel 봇의 최신 성공 상태 및
 Commit Trail 프로젝트의 프리뷰 URL을 확인한다. GitHub Actions 기본 토큰의 배포 읽기 권한을 사용한다.
 Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.createDeployments: enabled`).
@@ -238,14 +238,14 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 ### CI 이벤트 처리
 
 `.github/workflows/ci.yml`은 `main` 대상 PR의 열기·다시 열기·커밋 추가·수정과 `main` push를 검증한다.
-제목·본문만 수정해도 **Test and build**가 실행된다. `.nvmrc`와 npm 캐시로 의존성을 준비하고 포맷을 검사한다.
+제목·본문만 수정해도 **테스트 및 빌드**가 실행된다. `.nvmrc`와 npm 캐시로 의존성을 준비하고 포맷을 검사한다.
 문서 전용으로 확인한 경우에만 앱 테스트·자동화 테스트·빌드를 생략한다.
 
 필수 작업 전체를 건너뛰거나 이름을 동적으로 바꾸지 않는다. 스킵된 작업의 이름 표현식이 평가되지 않은 채
 기록되면 성공했던 실행을 다시 돌려도 필수 검사가 대기 상태에 남을 수 있다. PR 또는 브랜치마다 같은 동시성
 그룹을 사용해 최신 실행이 이전 검증을 대체한다.
 
-`.github/rulesets/main.json`의 Ruleset은 PR, 스쿼시 머지, 최신 기준 브랜치, 필수 **Test and build**를 요구하고
+`.github/rulesets/main.json`의 Ruleset은 PR, 스쿼시 머지, 최신 기준 브랜치, 필수 **테스트 및 빌드**를 요구하고
 삭제와 강제 푸시를 금지한다. 머지 후에도 `main`의 실제 커밋을 push CI로 검증한다.
 저장소의 JSON을 변경해도 GitHub에서 활성화된 Ruleset은 자동으로 바뀌지 않는다.
 
@@ -271,11 +271,11 @@ Issue·`main`의 기준 상태를 기록한다.
 판단을 요청하면 멈춘다. 댓글만 요청하면 리뷰할 Draft PR이 없으므로 상태 댓글의 사유를 확인하고 구체적인 편집을
 새 Issue에 적는다.
 
-PR의 **AI review** 검사는 현재 커밋의 교차 리뷰 상태를 **Test and build**와 별도로 표시한다.
+PR의 **AI review** 검사는 현재 커밋의 교차 리뷰 상태를 **테스트 및 빌드**와 별도로 표시한다.
 대기·진행·통과 또는 실패·조치 필요 상태를 확인할 수 있다. 작업이 멈추면 검사에서 연결된 Issue의 사유를 확인한다.
 교차 리뷰를 통과한 뒤 필수 CI에서 멈추면 리뷰 검사는 통과로 유지한다.
 
-리뷰가 통과하면 현재 PR HEAD의 **Test and build** 상태를 한 번 확인한다. CI가 진행 중이면
+리뷰가 통과하면 현재 PR HEAD의 **테스트 및 빌드** 상태를 한 번 확인한다. CI가 진행 중이면
 `awaiting_ci`를 기록하고 실행을 종료해 공유 큐를 비운다. CI가 아직 조회되지 않거나 승인 필요·실패·취소 상태면
 `needs_human`을 기록하고 알린다. PR에서 CI를 확인하고 필요할 때 같은 Issue를 수동 재개한다. 저장소 정책에 따라
 **Approve workflows to run**을 눌러야 할 수 있다. 같은 SHA의
@@ -511,7 +511,7 @@ Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 �
 CI는 전체 이력을 가져오고 PR의 기준 SHA에서 체크아웃된 병합 결과까지, 또는 push의 `before`에서 `after`까지
 비교한다. 이름 변경은 이전 경로와 새 경로를 모두 검사한다. 새 브랜치·강제 push 등으로 비교가 확실하지 않거나,
 이력 누락·잘못된 이벤트·빈 비교·일반 파일이 아닌 문서·판정 오류가 있으면 전체 검증으로 처리한다. 문서 전용이어도
-**Test and build** 결과를 유지해야 하므로 워크플로 수준의 `paths-ignore`를 사용하지 않는다.
+**테스트 및 빌드** 결과를 유지해야 하므로 워크플로 수준의 `paths-ignore`를 사용하지 않는다.
 
 Vercel은 `ignoreCommand`에서 같은 스크립트를 `--vercel`로 실행한다.
 [Ignored Build Step](https://vercel.com/docs/project-configuration/vercel-json#ignorecommand)에 따라 종료 코드

@@ -43,7 +43,7 @@ function fixture() {
     previewRequested: async () => data.requested,
     ciRun: async () => ({ status: 'completed', conclusion: 'success' }),
     ciJobs: async () => [
-      { name: 'Test and build', conclusion: data.requiredJob },
+      { name: '테스트 및 빌드', conclusion: data.requiredJob },
     ],
     previewDeployments: async (sha) => {
       assert.equal(sha, head);

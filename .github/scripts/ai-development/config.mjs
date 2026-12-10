@@ -3,7 +3,7 @@ const formatCheck = './node_modules/.bin/prettier . --check';
 export const config = {
   base: 'main',
   ciWorkflow: 'ci.yml',
-  requiredJob: 'Test and build',
+  requiredJob: '테스트 및 빌드',
   maxReviews: 3,
   maxUnpublishedRestarts: 1,
   maxBaseRefreshes: 2,

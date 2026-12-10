@@ -2077,7 +2077,7 @@ test('CI requires the configured job to succeed on the specific PR HEAD', async 
   const verify = () =>
     checkRequiredCI(fake, config, { head: heads[0] }, () => {});
   assert.equal((await verify()).ok, false);
-  fake.ciJobs = async () => [{ name: 'Test and build', conclusion: 'success' }];
+  fake.ciJobs = async () => [{ name: '테스트 및 빌드', conclusion: 'success' }];
   assert.equal((await verify()).ok, true);
   fake.ciRun = async () => undefined;
   assert.equal((await verify()).ok, false);
@@ -3152,4 +3152,22 @@ test('configured model names are trimmed and sent to the provider as given', asy
     inspect: () => '',
   });
   assert.deepEqual(sent, ['test-claude-model']);
+});
+
+test('required check name matches the CI job, the engine config and the Ruleset', () => {
+  const ci = readFileSync(
+    new URL('../workflows/ci.yml', import.meta.url),
+    'utf8',
+  );
+  const ruleset = JSON.parse(
+    readFileSync(new URL('../rulesets/main.json', import.meta.url), 'utf8'),
+  );
+  const contexts = ruleset.rules
+    .filter((rule) => rule.type === 'required_status_checks')
+    .flatMap((rule) => rule.parameters.required_status_checks)
+    .map((check) => check.context);
+
+  assert.equal(config.requiredJob, '테스트 및 빌드');
+  assert.ok(ci.includes(`\n    name: ${config.requiredJob}\n`));
+  assert.deepEqual(contexts, [config.requiredJob]);
 });
