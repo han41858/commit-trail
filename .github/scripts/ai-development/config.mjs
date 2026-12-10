@@ -8,10 +8,6 @@ export const config = {
   maxUnpublishedRestarts: 1,
   maxBaseRefreshes: 2,
   maxModelSessions: 26,
-  models: {
-    codex: process.env.AI_CODEX_MODEL || 'gpt-6.2-sol',
-    claude: process.env.AI_CLAUDE_MODEL || 'claude-sonnet-5-5',
-  },
   // Provider call budget for one development or review request.
   limits: {
     turns: 30,
@@ -38,6 +34,21 @@ export const agents = {
   codex: { name: 'Codex', email: 'noreply@openai.com' },
   claude: { name: 'Claude', email: 'noreply@anthropic.com' },
 };
+
+// Model names have no built-in default: a missing repository variable stops the run before a model call.
+export const modelVariables = {
+  codex: 'AI_CODEX_MODEL',
+  claude: 'AI_CLAUDE_MODEL',
+};
+
+export function modelNames(env) {
+  return Object.fromEntries(
+    Object.entries(modelVariables).map(([agent, variable]) => [
+      agent,
+      env[variable],
+    ]),
+  );
+}
 
 export function automationBase(branch) {
   if (branch !== config.base)
