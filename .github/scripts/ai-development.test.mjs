@@ -1242,7 +1242,7 @@ test('a lost merge response is reconciled without attempting a second merge', as
   await reconcile(
     github,
     {
-      display_title: 'AI development for Issue #13',
+      display_title: 'AI 자동 개발 · 이슈 #13',
       id: 100,
       run_attempt: 1,
       conclusion: 'cancelled',
@@ -1807,7 +1807,7 @@ test('every AI development job shares one queued concurrency group', () => {
   ]);
 });
 
-test('active development detects old and new run titles for the same issue', async () => {
+test('active development detects run titles for the same issue', async () => {
   const reservation = '12345678-1234-1234-1234-123456789abc';
   let candidate = '';
   const github = createGitHub({
@@ -1828,8 +1828,6 @@ test('active development detects old and new run titles for the same issue', asy
     },
   });
   for (const title of [
-    'AI development for Issue #13',
-    `AI development for Issue #13 · base recovery ${reservation}`,
     'AI 자동 개발 · 이슈 #13',
     `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
   ]) {
@@ -1841,6 +1839,8 @@ test('active development detects old and new run titles for the same issue', asy
       false,
     );
   }
+  candidate = 'AI development for Issue #13';
+  assert.equal(await github.hasActiveDevelopment(13, 'main', {}), false);
 });
 
 test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
@@ -1858,7 +1858,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);
