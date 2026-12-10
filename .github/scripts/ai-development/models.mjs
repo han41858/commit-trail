@@ -1,6 +1,7 @@
 import { modelUsageFields } from './model-usage.mjs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { agents, config } from './config.mjs';
+import { agents, config, modelVariables } from './config.mjs';
+import { NeedsHuman } from './engine.mjs';
 
 const object = (properties) => ({
   type: 'object',
@@ -338,7 +339,25 @@ export function createModels({
   log = console.log,
   usageTracker,
 }) {
+  const names = Object.fromEntries(
+    Object.keys(modelVariables).map((agent) => {
+      const name = modelNames?.[agent];
+      return [agent, typeof name === 'string' ? name.trim() : ''];
+    }),
+  );
+
+  function requireModelNames(required) {
+    const missing = required
+      .filter((agent) => !names[agent])
+      .map((agent) => modelVariables[agent]);
+    if (missing.length)
+      throw new NeedsHuman(
+        `저장소 Actions 변수 ${missing.join(', ')}에 모델 이름을 설정한 뒤 수동 재개하세요. 모델 이름에는 기본값이 없습니다.`,
+      );
+  }
+
   function verify() {
+    requireModelNames(Object.keys(modelVariables));
     if (!keys.codex || !keys.claude)
       throw new Error(
         'OPENAI_API_KEY와 ANTHROPIC_API_KEY Actions Secrets를 모두 설정한 뒤 수동 재개하세요.',
@@ -468,7 +487,8 @@ export function createModels({
       let originalFindings = [];
       let nextMessage = context;
       const isCodex = agent === 'codex';
-      const model = modelNames[agent];
+      requireModelNames([agent]);
+      const model = names[agent];
       const turnLimit =
         mode === 'review' ? (limits.reviewTurns ?? limits.turns) : limits.turns;
       for (let turn = 1; turn <= turnLimit; turn++) {

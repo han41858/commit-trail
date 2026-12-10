@@ -18,7 +18,12 @@ import {
 } from './ai-development/models.mjs';
 import { jobResult } from './ai-development/messages.mjs';
 import { resolveEdits } from './ai-development/workspace.mjs';
-import { config } from './ai-development/config.mjs';
+import { config, modelNames } from './ai-development/config.mjs';
+
+const testModelNames = {
+  codex: 'test-codex-model',
+  claude: 'test-claude-model',
+};
 
 function createTestGitHub(options) {
   return createGitHub({
@@ -1242,7 +1247,7 @@ test('a lost merge response is reconciled without attempting a second merge', as
   await reconcile(
     github,
     {
-      display_title: 'AI development for Issue #13',
+      display_title: 'AI 자동 개발 · 이슈 #13',
       id: 100,
       run_attempt: 1,
       conclusion: 'cancelled',
@@ -1807,7 +1812,7 @@ test('every AI development job shares one queued concurrency group', () => {
   ]);
 });
 
-test('active development detects old and new run titles for the same issue', async () => {
+test('active development detects run titles for the same issue', async () => {
   const reservation = '12345678-1234-1234-1234-123456789abc';
   let candidate = '';
   const github = createGitHub({
@@ -1828,8 +1833,6 @@ test('active development detects old and new run titles for the same issue', asy
     },
   });
   for (const title of [
-    'AI development for Issue #13',
-    `AI development for Issue #13 · base recovery ${reservation}`,
     'AI 자동 개발 · 이슈 #13',
     `AI 자동 개발 · 이슈 #13 · 기준 복구 ${reservation}`,
   ]) {
@@ -1841,6 +1844,8 @@ test('active development detects old and new run titles for the same issue', asy
       false,
     );
   }
+  candidate = 'AI development for Issue #13';
+  assert.equal(await github.hasActiveDevelopment(13, 'main', {}), false);
 });
 
 test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
@@ -1858,7 +1863,7 @@ test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
   );
   assert.match(
     cleanup,
-    /workflow_run:\n\s+workflows: \[AI 자동 개발, AI development\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
+    /workflow_run:\n\s+workflows: \[AI 자동 개발\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
   );
   assert.match(cleanup, /conclusion != 'success'/);
   assert.match(cleanup, /conclusion != 'skipped'/);
@@ -1906,7 +1911,7 @@ test('provider requests use the configured turn, output and effort budget', asyn
   for (const agent of ['codex', 'claude']) {
     const models = createModels({
       keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
-      modelNames: config.models,
+      modelNames: testModelNames,
       limits,
       log() {},
       async request(_url, options) {
@@ -1992,7 +1997,7 @@ test('an incomplete development plan continues in the same conversation before o
   const requests = [];
   const models = createModels({
     keys: { codex: 'mock', claude: 'mock' },
-    modelNames: config.models,
+    modelNames: testModelNames,
     limits: { ...config.limits, turns: 3 },
     log() {},
     async request(_, options) {
@@ -2035,7 +2040,7 @@ test('review format correction cannot change existing findings into an approval'
   const results = [invalid, pass];
   const models = createModels({
     keys: { codex: 'mock', claude: 'mock' },
-    modelNames: config.models,
+    modelNames: testModelNames,
     log() {},
     async request() {
       return Response.json({
@@ -2382,7 +2387,7 @@ for (const agent of ['codex', 'claude']) {
     const tools = [];
     const models = createModels({
       keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
-      modelNames: config.models,
+      modelNames: testModelNames,
       log: (line) => logs.push(JSON.parse(line)),
       async request(url, options) {
         requests.push({ url, options });
@@ -2485,7 +2490,7 @@ function streamingModels(respond, limits = streamLimits) {
   const logs = [];
   const models = createModels({
     keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
-    modelNames: config.models,
+    modelNames: testModelNames,
     limits,
     log: (line) => logs.push(JSON.parse(line)),
     request: async (_url, options) => respond(JSON.parse(options.body)),
@@ -2809,7 +2814,7 @@ test('provider rate limits retry at most once and HTTP authorization errors do n
     let attempts = 0;
     const models = createModels({
       keys: { codex: 'mock' },
-      modelNames: config.models,
+      modelNames: testModelNames,
       sleep: async () => {},
       request: async () => {
         attempts++;
@@ -3056,6 +3061,97 @@ test('follow-up summaries direct readers to Issue state without claiming no upda
     assert.ok(summary.includes(stage));
     assert.doesNotMatch(summary, /기록하지 않음|종료 확인/);
   }
+});
+
+const missingModelNames = [
+  ['missing', undefined],
+  ['empty', ''],
+  ['whitespace-only', ' \t\n'],
+];
+
+test('model names come only from the given environment without a default', () => {
+  assert.equal(config.models, undefined);
+  assert.deepEqual(modelNames({}), { codex: undefined, claude: undefined });
+  assert.deepEqual(
+    modelNames({
+      AI_CODEX_MODEL: 'test-codex-model',
+      AI_CLAUDE_MODEL: 'test-claude-model',
+    }),
+    testModelNames,
+  );
+});
+
+for (const [agent, variable] of [
+  ['codex', 'AI_CODEX_MODEL'],
+  ['claude', 'AI_CLAUDE_MODEL'],
+]) {
+  for (const [label, value] of missingModelNames) {
+    test(`a ${label} ${variable} stops the run before any model call`, async () => {
+      let requests = 0;
+      const models = createModels({
+        keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
+        modelNames: modelNames({
+          AI_CODEX_MODEL: 'test-codex-model',
+          AI_CLAUDE_MODEL: 'test-claude-model',
+          [variable]: value,
+        }),
+        log() {},
+        async request() {
+          requests++;
+          throw new Error('model must not be called');
+        },
+      });
+      const stopped = (error) =>
+        error instanceof NeedsHuman &&
+        error.message.includes(variable) &&
+        error.message.includes('기본값이 없습니다');
+      assert.throws(() => models.verify(), stopped);
+      await assert.rejects(
+        models.run({
+          agent,
+          mode: 'review',
+          instructions: 'Review',
+          context: 'Issue',
+          inspect: () => '',
+        }),
+        stopped,
+      );
+
+      const { data, run } = fixture();
+      const state = await run({ verifyConfiguration: () => models.verify() });
+      assert.equal(state.status, 'needs_human');
+      assert.equal(state.reasonCode, 'action_required');
+      assert.match(state.reason, new RegExp(variable));
+      assert.deepEqual(data.events, ['queued', 'needs_human']);
+      assert.equal(data.pull, null);
+      assert.equal(requests, 0);
+    });
+  }
+}
+
+test('configured model names are trimmed and sent to the provider as given', async () => {
+  const sent = [];
+  const models = createModels({
+    keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
+    modelNames: { codex: 'test-codex-model', claude: ' test-claude-model\n' },
+    log() {},
+    async request(_url, options) {
+      sent.push(JSON.parse(options.body).model);
+      return Response.json({
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify(pass) }],
+      });
+    },
+  });
+  models.verify();
+  await models.run({
+    agent: 'claude',
+    mode: 'review',
+    instructions: 'Review',
+    context: 'Issue',
+    inspect: () => '',
+  });
+  assert.deepEqual(sent, ['test-claude-model']);
 });
 
 test('required check name matches the CI job, the engine config and the Ruleset', () => {

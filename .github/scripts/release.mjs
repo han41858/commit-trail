@@ -1,11 +1,7 @@
+import { readFileSync } from 'node:fs';
+
 const REPOSITORY = 'han41858/commit-trail';
 const VERCEL_BOT_ID = 35613825;
-const TEAM = 'han41858';
-const PROJECT = 'commit-trail';
-const DEPLOYMENT_HOST = new RegExp(
-  `^${PROJECT}-[a-z0-9]+-${TEAM}\\.vercel\\.app$`,
-);
-const PRODUCTION_URL = 'https://commit-trail-view.vercel.app/';
 const TAG = /^rel-\d{14}$/;
 const SHA = /^[a-f0-9]{40}$/;
 const productionRelease = (release) =>
@@ -15,6 +11,12 @@ const productionRelease = (release) =>
   /^<!-- (?:commit-trail|gitstream)-production-release:[a-f0-9]{40} -->/m.test(
     release.body || '',
   );
+// Written into the release body only when this automation created the tag
+// itself. Cleanup deletes a tag only with this proof of ownership.
+const ownedTagCommit = (release) =>
+  /^<!-- commit-trail-release-tag:([a-f0-9]{40}) -->$/m.exec(
+    release.body || '',
+  )?.[1] ?? null;
 const params = (context) => ({
   owner: context.repo.owner,
   repo: context.repo.repo,
@@ -23,6 +25,52 @@ const vercelBot = (user) =>
   user?.id === VERCEL_BOT_ID &&
   user.login === 'vercel[bot]' &&
   user.type === 'Bot';
+
+// The deployment-service identifiers are set only in release.config.json next to
+// this script, so the workflow run always reads them from the same protected
+// commit as the code. A missing value is an error, never a default.
+function readSettings() {
+  return JSON.parse(
+    readFileSync(new URL('./release.config.json', import.meta.url), 'utf8'),
+  );
+}
+
+export function serviceConfig(settings) {
+  const read = (name) => {
+    const value =
+      typeof settings?.[name] === 'string' ? settings[name].trim() : '';
+    if (!value) throw new Error(`Missing release configuration: ${name}.`);
+    return value;
+  };
+  const slug = (name) => {
+    const value = read(name);
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))
+      throw new Error(`Invalid release configuration: ${name}.`);
+    return value;
+  };
+  const team = slug('VERCEL_TEAM');
+  const project = slug('VERCEL_PROJECT');
+  const address = read('PRODUCTION_URL');
+  const production = URL.canParse(address) ? new URL(address) : null;
+  if (
+    !production ||
+    production.protocol !== 'https:' ||
+    production.port ||
+    production.username ||
+    production.password ||
+    production.pathname !== '/' ||
+    production.search ||
+    production.hash
+  )
+    throw new Error('Invalid release configuration: PRODUCTION_URL.');
+  return {
+    team,
+    project,
+    productionUrl: production.href,
+    productionHost: production.hostname,
+    deploymentHost: new RegExp(`^${project}-[a-z0-9]+-${team}\\.vercel\\.app$`),
+  };
+}
 
 export function releaseTag(timestamp) {
   const date = new Date(timestamp);
@@ -46,7 +94,7 @@ export function releaseTag(timestamp) {
   );
 }
 
-function dashboardUrl(status) {
+function dashboardUrl(status, config) {
   for (const value of [status.log_url, status.target_url]) {
     try {
       const url = new URL(value);
@@ -58,8 +106,8 @@ function dashboardUrl(status) {
         !url.username &&
         !url.password &&
         path.length === 3 &&
-        path[0] === TEAM &&
-        path[1] === PROJECT &&
+        path[0] === config.team &&
+        path[1] === config.project &&
         /^(?:dpl_)?[A-Za-z0-9]+$/.test(path[2])
       )
         return url.href;
@@ -70,7 +118,7 @@ function dashboardUrl(status) {
   return null;
 }
 
-function deploymentUrl(value) {
+function deploymentUrl(value, config) {
   const url = new URL(value);
   if (
     url.protocol !== 'https:' ||
@@ -78,8 +126,8 @@ function deploymentUrl(value) {
     url.username ||
     url.password ||
     !(
-      url.hostname === new URL(PRODUCTION_URL).hostname ||
-      DEPLOYMENT_HOST.test(url.hostname)
+      url.hostname === config.productionHost ||
+      config.deploymentHost.test(url.hostname)
     )
   ) {
     throw new Error('Unexpected deployment URL.');
@@ -87,9 +135,15 @@ function deploymentUrl(value) {
   return url.href;
 }
 
-export async function inspectDeployment({ github, context, core }) {
+export async function inspectDeployment({
+  github,
+  context,
+  core,
+  settings = readSettings(),
+}) {
   if (`${context.repo.owner}/${context.repo.repo}` !== REPOSITORY)
     throw new Error('Unexpected repository.');
+  const config = serviceConfig(settings);
   const manual = context.eventName === 'workflow_dispatch';
   if (!manual && context.eventName !== 'deployment_status')
     throw new Error('Unexpected workflow event.');
@@ -158,7 +212,7 @@ export async function inspectDeployment({ github, context, core }) {
   }
   if (status.state !== 'success' || !vercelBot(status.creator))
     throw new Error('Deployment success was not confirmed by Vercel.');
-  let dashboard = dashboardUrl(status);
+  let dashboard = dashboardUrl(status, config);
   if (!dashboard) {
     // Vercel's deployment status links point to the deployment itself. The
     // authenticated commit status supplies the team/project dashboard link.
@@ -176,7 +230,7 @@ export async function inspectDeployment({ github, context, core }) {
         commitStatus.context === 'Vercel' &&
         vercelBot(commitStatus.creator)
       ) {
-        dashboard = dashboardUrl(commitStatus);
+        dashboard = dashboardUrl(commitStatus, config);
         if (dashboard) break;
       }
     }
@@ -185,7 +239,7 @@ export async function inspectDeployment({ github, context, core }) {
     throw new Error(
       'Deployment status does not identify the expected Vercel team and project.',
     );
-  const url = deploymentUrl(status.environment_url);
+  const url = deploymentUrl(status.environment_url, config);
   releaseTag(status.created_at);
   const { data: comparison } = await github.rest.repos.compareCommits({
     ...params(context),
@@ -201,6 +255,7 @@ export async function inspectDeployment({ github, context, core }) {
     successAt: status.created_at,
     deploymentUrl: url,
     dashboardUrl: dashboard,
+    productionUrl: config.productionUrl,
   };
 }
 
@@ -280,7 +335,28 @@ export async function pruneProductionReleases({
   if (dryRun)
     return { dryRun: true, kept, planned: older.map(describe), deleted: [] };
   const deleted = [];
+  const tagsKept = [];
   for (const release of older) {
+    // Decide before any write whether the tag is provably this automation's:
+    // the release records the commit it created the tag on, and the tag must
+    // still be a lightweight tag on that commit. Anything else is preserved.
+    const owned = ownedTagCommit(release);
+    let ownsTag = false;
+    if (owned) {
+      try {
+        const { data: ref } = await github.rest.git.getRef({
+          ...scope,
+          ref: `tags/${release.tag_name}`,
+        });
+        ownsTag =
+          ref.ref === `refs/tags/${release.tag_name}` &&
+          ref.object?.type === 'commit' &&
+          ref.object.sha === owned;
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    let releaseDeleted = true;
     try {
       await github.rest.repos.deleteRelease({
         ...scope,
@@ -288,14 +364,46 @@ export async function pruneProductionReleases({
       });
     } catch (error) {
       if (error.status !== 404) throw error;
+      // Someone else removed the release; its tag is theirs to decide.
+      releaseDeleted = false;
     }
+    // The tag follows its release. The release goes first so that a failure
+    // never leaves a published release without its tag.
+    if (releaseDeleted && ownsTag) {
+      try {
+        await github.rest.git.deleteRef({
+          ...scope,
+          ref: `tags/${release.tag_name}`,
+        });
+      } catch (error) {
+        const missing =
+          error.status === 404 ||
+          (error.status === 422 &&
+            /reference does not exist/i.test(error.message));
+        if (!missing)
+          throw new Error(
+            `Release ${release.tag_name} was deleted but its tag was not.`,
+            { cause: error },
+          );
+      }
+    } else if (!ownsTag) tagsKept.push(release.tag_name);
     deleted.push(describe(release));
   }
-  return { kept, deleted };
+  return { kept, deleted, tagsKept };
 }
 
-export async function publishRelease({ github, context, core }) {
-  const deployment = await inspectDeployment({ github, context, core });
+export async function publishRelease({
+  github,
+  context,
+  core,
+  settings = readSettings(),
+}) {
+  const deployment = await inspectDeployment({
+    github,
+    context,
+    core,
+    settings,
+  });
   if (!deployment.eligible) return deployment;
   const scope = params(context),
     sha = deployment.sha;
@@ -350,7 +458,13 @@ export async function publishRelease({ github, context, core }) {
       );
     }
   }
+  const latestProductionTag = releases
+    .filter(productionRelease)
+    .map((release) => release.tag_name)
+    .sort()
+    .at(-1);
   let tag = matching[0];
+  let tagCreated = false;
   if (!tag) {
     for (let offset = 0; offset < 60; offset++) {
       const candidate = releaseTag(
@@ -358,7 +472,8 @@ export async function publishRelease({ github, context, core }) {
       );
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
-      if (dryRun) {
+      // A delayed event gets no release, so it must not leave a tag either.
+      if (dryRun || (latestProductionTag && candidate < latestProductionTag)) {
         tag = candidate;
         break;
       }
@@ -369,6 +484,7 @@ export async function publishRelease({ github, context, core }) {
           sha,
         });
         tag = candidate;
+        tagCreated = true;
         break;
       } catch (error) {
         if (error.status !== 422) throw error;
@@ -392,11 +508,6 @@ export async function publishRelease({ github, context, core }) {
     throw new Error('No free release timestamp; existing tags were preserved.');
   if (dryRun)
     return { dryRun: true, tag, sha, deploymentId: deployment.deploymentId };
-  const latestProductionTag = releases
-    .filter(productionRelease)
-    .map((release) => release.tag_name)
-    .sort()
-    .at(-1);
   if (latestProductionTag && tag < latestProductionTag)
     return complete({
       skipped: true,
@@ -412,9 +523,10 @@ export async function publishRelease({ github, context, core }) {
   const body = [
     `<!-- commit-trail-production-release:${sha} -->`,
     `<!-- commit-trail-deployment:${deployment.deploymentId} -->`,
+    ...(tagCreated ? [`<!-- commit-trail-release-tag:${sha} -->`] : []),
     '## Production deployment',
     `- Commit: [\`${sha.slice(0, 7)}\`](https://github.com/${REPOSITORY}/commit/${sha})`,
-    `- Production: ${PRODUCTION_URL}`,
+    `- Production: ${deployment.productionUrl}`,
     `- Deployment: ${deployment.deploymentUrl}`,
     `- Build logs: ${deployment.dashboardUrl}`,
     `- Successful deployment: ${new Date(deployment.successAt).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul', hour12: false })} (Asia/Seoul)`,
