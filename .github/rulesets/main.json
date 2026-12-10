@@ -18,7 +18,7 @@
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "Test and build", "integration_id": 15368 }
+          { "context": "테스트 및 빌드", "integration_id": 15368 }
         ]
       }
     },
