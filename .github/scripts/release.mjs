@@ -289,6 +289,24 @@ export async function pruneProductionReleases({
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+    // The tag follows its release. The release goes first so that a failure
+    // never leaves a published release without its tag.
+    try {
+      await github.rest.git.deleteRef({
+        ...scope,
+        ref: `tags/${release.tag_name}`,
+      });
+    } catch (error) {
+      const missing =
+        error.status === 404 ||
+        (error.status === 422 &&
+          /reference does not exist/i.test(error.message));
+      if (!missing)
+        throw new Error(
+          `Release ${release.tag_name} was deleted but its tag was not.`,
+          { cause: error },
+        );
+    }
     deleted.push(describe(release));
   }
   return { kept, deleted };
@@ -350,6 +368,11 @@ export async function publishRelease({ github, context, core }) {
       );
     }
   }
+  const latestProductionTag = releases
+    .filter(productionRelease)
+    .map((release) => release.tag_name)
+    .sort()
+    .at(-1);
   let tag = matching[0];
   if (!tag) {
     for (let offset = 0; offset < 60; offset++) {
@@ -358,7 +381,8 @@ export async function publishRelease({ github, context, core }) {
       );
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
-      if (dryRun) {
+      // A delayed event gets no release, so it must not leave a tag either.
+      if (dryRun || (latestProductionTag && candidate < latestProductionTag)) {
         tag = candidate;
         break;
       }
@@ -392,11 +416,6 @@ export async function publishRelease({ github, context, core }) {
     throw new Error('No free release timestamp; existing tags were preserved.');
   if (dryRun)
     return { dryRun: true, tag, sha, deploymentId: deployment.deploymentId };
-  const latestProductionTag = releases
-    .filter(productionRelease)
-    .map((release) => release.tag_name)
-    .sort()
-    .at(-1);
   if (latestProductionTag && tag < latestProductionTag)
     return complete({
       skipped: true,
