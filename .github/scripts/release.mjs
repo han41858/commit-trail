@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 const REPOSITORY = 'han41858/commit-trail';
 const VERCEL_BOT_ID = 35613825;
 const TAG = /^rel-\d{14}$/;
@@ -18,11 +20,19 @@ const vercelBot = (user) =>
   user.login === 'vercel[bot]' &&
   user.type === 'Bot';
 
-// The deployment-service identifiers are set only in the `env` block of
-// .github/workflows/release.yml. A missing value is an error, never a default.
-export function serviceConfig(env) {
+// The deployment-service identifiers are set only in release.config.json next to
+// this script, so the workflow run always reads them from the same protected
+// commit as the code. A missing value is an error, never a default.
+function readSettings() {
+  return JSON.parse(
+    readFileSync(new URL('./release.config.json', import.meta.url), 'utf8'),
+  );
+}
+
+export function serviceConfig(settings) {
   const read = (name) => {
-    const value = typeof env?.[name] === 'string' ? env[name].trim() : '';
+    const value =
+      typeof settings?.[name] === 'string' ? settings[name].trim() : '';
     if (!value) throw new Error(`Missing release configuration: ${name}.`);
     return value;
   };
@@ -119,10 +129,15 @@ function deploymentUrl(value, config) {
   return url.href;
 }
 
-export async function inspectDeployment({ github, context, core, env }) {
+export async function inspectDeployment({
+  github,
+  context,
+  core,
+  settings = readSettings(),
+}) {
   if (`${context.repo.owner}/${context.repo.repo}` !== REPOSITORY)
     throw new Error('Unexpected repository.');
-  const config = serviceConfig(env);
+  const config = serviceConfig(settings);
   const manual = context.eventName === 'workflow_dispatch';
   if (!manual && context.eventName !== 'deployment_status')
     throw new Error('Unexpected workflow event.');
@@ -328,8 +343,18 @@ export async function pruneProductionReleases({
   return { kept, deleted };
 }
 
-export async function publishRelease({ github, context, core, env }) {
-  const deployment = await inspectDeployment({ github, context, core, env });
+export async function publishRelease({
+  github,
+  context,
+  core,
+  settings = readSettings(),
+}) {
+  const deployment = await inspectDeployment({
+    github,
+    context,
+    core,
+    settings,
+  });
   if (!deployment.eligible) return deployment;
   const scope = params(context),
     sha = deployment.sha;

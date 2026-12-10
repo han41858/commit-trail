@@ -180,12 +180,12 @@ function fixture() {
     paginate: async (fn, args) => (await fn(args)).data,
   };
   const core = { info() {} };
-  const env = {
+  const settings = {
     VERCEL_TEAM: 'han41858',
     VERCEL_PROJECT: 'commit-trail',
     PRODUCTION_URL: 'https://commit-trail-view.vercel.app/',
   };
-  const api = { github, context, core, env };
+  const api = { github, context, core, settings };
   return {
     state,
     context,
@@ -278,8 +278,8 @@ test('missing or empty deployment service settings fail before any read or write
           f.context.eventName = 'workflow_dispatch';
           f.context.payload.inputs = { deployment_id: '42', dry_run: 'false' };
         }
-        if (value === undefined) delete f.api.env[name];
-        else f.api.env[name] = value;
+        if (value === undefined) delete f.api.settings[name];
+        else f.api.settings[name] = value;
         const missing = new RegExp(`Missing release configuration: ${name}`);
         await assert.rejects(inspectDeployment(f.api), missing);
         await assert.rejects(publishRelease(f.api), missing);
@@ -288,14 +288,14 @@ test('missing or empty deployment service settings fail before any read or write
     }
   }
   const f = fixture();
-  delete f.api.env;
+  f.api.settings = null;
   await assert.rejects(publishRelease(f.api), /Missing release configuration/);
   assert.equal(f.state.calls.length, 0);
 });
 
 test('deployment service settings are used as given and malformed values are rejected', async () => {
   const f = fixture();
-  Object.assign(f.api.env, {
+  Object.assign(f.api.settings, {
     VERCEL_TEAM: 'other-team',
     VERCEL_PROJECT: 'other-app',
     PRODUCTION_URL: 'https://other-app.example/',
@@ -324,7 +324,7 @@ test('deployment service settings are used as given and malformed values are rej
     ['PRODUCTION_URL', 'https://commit-trail-view.vercel.app/path'],
   ]) {
     const other = fixture();
-    other.api.env[name] = value;
+    other.api.settings[name] = value;
     await assert.rejects(
       publishRelease(other.api),
       new RegExp(`Invalid release configuration: ${name}`),
@@ -333,33 +333,29 @@ test('deployment service settings are used as given and malformed values are rej
   }
 });
 
-test('both release paths pass the single workflow configuration to the script', () => {
+test('release settings live in one file that the script reads without workflow input', async () => {
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const workflow = read('../workflows/release.yml');
-  const block = workflow.match(/^env:\n((?:  \S.*\n)+)/m);
-  assert(block);
-  const env = Object.fromEntries(
-    block[1]
-      .trim()
-      .split('\n')
-      .map((line) => line.trim().split(/:\s+/)),
-  );
-  assert.deepEqual(Object.keys(env), [
+  const settings = JSON.parse(read('./release.config.json'));
+  assert.deepEqual(Object.keys(settings), [
     'VERCEL_TEAM',
     'VERCEL_PROJECT',
     'PRODUCTION_URL',
   ]);
-  assert.equal(serviceConfig(env).productionUrl, env.PRODUCTION_URL);
-  assert.match(
-    workflow,
-    /inspectDeployment\(\{ github, context, core, env: process\.env \}\)/,
-  );
-  assert.match(
-    workflow,
-    /publishRelease\(\{ github, context, core, env: process\.env \}\)/,
-  );
-  const names = /VERCEL_TEAM|VERCEL_PROJECT|PRODUCTION_URL/g;
-  assert.equal(workflow.match(names).length, 3);
+  assert.equal(serviceConfig(settings).productionUrl, settings.PRODUCTION_URL);
+
+  // A re-run of an older run uses its old workflow file with this script, so
+  // the call without settings must keep working.
+  const workflow = read('../workflows/release.yml');
+  assert.match(workflow, /inspectDeployment\(\{ github, context, core \}\)/);
+  assert.match(workflow, /publishRelease\(\{ github, context, core \}\)/);
+  const f = fixture();
+  delete f.api.settings;
+  assert.equal((await inspectDeployment(f.api)).eligible, true);
+  assert.equal((await publishRelease(f.api)).created, true);
+  assert.ok(f.state.releases[0].body.includes(settings.PRODUCTION_URL));
+
+  const names = /VERCEL_TEAM|VERCEL_PROJECT|PRODUCTION_URL/;
+  assert.doesNotMatch(workflow, names);
   assert.doesNotMatch(read('../workflows/production-release.yml'), names);
   assert.doesNotMatch(
     read('./release.mjs'),
