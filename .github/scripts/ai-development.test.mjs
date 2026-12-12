@@ -1964,7 +1964,7 @@ test('provider requests use the configured turn, output and effort budget', asyn
   assert.equal(bodies[0].reasoning.effort, 'high');
   assert.equal(bodies[2].max_tokens, 1234);
   assert.match(
-    bodies[0].instructions,
+    bodies[0].input.at(-1).content,
     /이번 요청을 포함해 남은 API 요청 횟수는 2회/,
   );
   assert.equal(bodies[2].system, bodies[3].system);
@@ -1972,7 +1972,7 @@ test('provider requests use the configured turn, output and effort budget', asyn
     bodies[2].messages[0].content,
     /이번 요청을 포함해 남은 API 요청 횟수는 2회/,
   );
-  assert.match(bodies[1].instructions, /지금 최종 구조화 결과를 반환/);
+  assert.match(bodies[1].input.at(-1).content, /지금 최종 구조화 결과를 반환/);
   assert.match(
     bodies[3].messages.at(-1).content.at(-1).text,
     /지금 최종 구조화 결과를 반환/,
@@ -2029,10 +2029,10 @@ test('an incomplete development plan continues in the same conversation before o
     plan,
   );
   assert.match(
-    requests[1].input.at(-1).content,
+    requests[1].input.at(-2).content,
     /작성 중인 편집은 아직 적용되지 않았습니다/,
   );
-  assert.match(requests[2].input.at(-1).content, /제목/);
+  assert.match(requests[2].input.at(-2).content, /제목/);
   assert.equal(requests[2].tool_choice, 'none');
 });
 
@@ -2449,7 +2449,7 @@ for (const agent of ['codex', 'claude']) {
     const second = JSON.parse(requests[1].options.body);
     assert.equal(
       agent === 'codex'
-        ? second.input.at(-1).output
+        ? second.input.at(-2).output
         : second.messages.at(-1).content[0].content,
       'diff',
     );
@@ -3455,7 +3455,7 @@ test('state comments add common on write and old comments without it still load'
   assert.equal(decode().status, 'merged');
 });
 
-test('Codex requests keep the fixed instructions at the start of the input and send only turn guidance as instructions', async () => {
+test('Codex requests change nothing before the turn guidance that ends the input', async () => {
   const bodies = [];
   const limits = {
     turns: 4,
@@ -3518,22 +3518,33 @@ test('Codex requests keep the fixed instructions at the start of the input and s
       ],
       label,
     );
-    assert.equal(
-      body.input.filter(({ role }) => role === 'developer').length,
-      1,
+    // Only the first and the last input items are developer messages: the
+    // guidance of an earlier request is not kept in the conversation.
+    assert.deepEqual(
+      body.input.flatMap(({ role }, at) => (role === 'developer' ? [at] : [])),
+      [0, body.input.length - 1],
       label,
     );
-    assert.doesNotMatch(body.instructions, /Fixed review instructions/, label);
-    assert.deepEqual(body.tools, bodies[0].tools, label);
+    assert.equal('instructions' in body, false, label);
     if (index) {
-      const previous = bodies[index - 1].input;
+      // Everything except the fields that differ on purpose is identical, so
+      // no request-level field can move the cached prefix.
+      const { input: _input, tool_choice: _choice, ...rest } = body;
+      const { input: _first, ...first } = bodies[0];
+      assert.deepEqual(rest, first, label);
+      const previous = bodies[index - 1].input.slice(0, -1);
       assert.deepEqual(body.input.slice(0, previous.length), previous, label);
+      assert.equal(body.input.length > previous.length + 1, true, label);
     }
   }
   assert.match(
-    bodies[0].instructions,
+    bodies[0].input.at(-1).content,
     /^이번 요청을 포함해 남은 API 요청 횟수는 4회/,
   );
-  assert.match(bodies[2].instructions, /^지금 최종 구조화 결과를 반환/);
+  assert.match(
+    bodies[1].input.at(-1).content,
+    /^이번 요청을 포함해 남은 API 요청 횟수는 3회/,
+  );
+  assert.match(bodies[2].input.at(-1).content, /^지금 최종 구조화 결과를 반환/);
   assert.equal(bodies[2].tool_choice, 'none');
 });
