@@ -3454,3 +3454,86 @@ test('state comments add common on write and old comments without it still load'
   assert.equal(decode().common.status, 'completed');
   assert.equal(decode().status, 'merged');
 });
+
+test('Codex requests keep the fixed instructions at the start of the input and send only turn guidance as instructions', async () => {
+  const bodies = [];
+  const limits = {
+    turns: 4,
+    reviewTurns: 4,
+    outputTokens: 1234,
+    edits: 80,
+    idleTimeout: 1000,
+    requestTimeout: 1000,
+    codexEffort: 'high',
+  };
+  const models = createModels({
+    keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
+    modelNames: testModelNames,
+    limits,
+    log() {},
+    async request(_url, options) {
+      const body = JSON.parse(options.body);
+      bodies.push(body);
+      if (!body.tool_choice)
+        return Response.json({
+          status: 'completed',
+          output: [
+            {
+              type: 'function_call',
+              name: 'read_diff',
+              arguments: '{"line":1}',
+              call_id: `call_${bodies.length}`,
+            },
+          ],
+        });
+      return Response.json({
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            content: [{ type: 'output_text', text: JSON.stringify(pass) }],
+          },
+        ],
+      });
+    },
+  });
+  assert.deepEqual(
+    await models.run({
+      agent: 'codex',
+      mode: 'review',
+      instructions: 'Fixed review instructions',
+      context: 'Issue',
+      inspect: () => 'diff',
+    }),
+    pass,
+  );
+  assert.equal(bodies.length, 3);
+  for (const [index, body] of bodies.entries()) {
+    const label = `request ${index + 1}`;
+    assert.deepEqual(
+      body.input.slice(0, 2),
+      [
+        { role: 'developer', content: 'Fixed review instructions' },
+        { role: 'user', content: 'Issue' },
+      ],
+      label,
+    );
+    assert.equal(
+      body.input.filter(({ role }) => role === 'developer').length,
+      1,
+      label,
+    );
+    assert.doesNotMatch(body.instructions, /Fixed review instructions/, label);
+    assert.deepEqual(body.tools, bodies[0].tools, label);
+    if (index) {
+      const previous = bodies[index - 1].input;
+      assert.deepEqual(body.input.slice(0, previous.length), previous, label);
+    }
+  }
+  assert.match(
+    bodies[0].instructions,
+    /^이번 요청을 포함해 남은 API 요청 횟수는 4회/,
+  );
+  assert.match(bodies[2].instructions, /^지금 최종 구조화 결과를 반환/);
+  assert.equal(bodies[2].tool_choice, 'none');
+});
