@@ -48,7 +48,7 @@
 
 Choose **Split view** to select repositories. While viewing, open the `>` tab on the left to refresh, **Manage repositories**, or **Return to single view**. Choose **Manage repositories**, edit the list, then **Apply changes**. Repositories that stay in the view keep their scroll position and selection.
 
-Drag a header handle to reorder columns; on touch screens, press and hold it first. Inspect commits and GitHub Actions in any column, or use **Copy link** in the selection dialog to share the arrangement.
+Drag a header handle to reorder columns; on touch screens, press and hold it first. Select a repository name to open it on GitHub. If the name is shortened, use the adjacent **Show full repository name** button to read it. Inspect commits and GitHub Actions in any column, or use **Copy link** in the selection dialog to share the arrangement.
 
 <table>
   <tr><th>Portrait</th><th>Landscape</th></tr>
