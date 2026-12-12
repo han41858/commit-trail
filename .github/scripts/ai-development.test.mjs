@@ -1967,7 +1967,7 @@ test('provider requests use the configured turn, output and effort budget', asyn
     bodies[0].input.at(-1).content,
     /이번 요청을 포함해 남은 API 요청 횟수는 2회/,
   );
-  assert.equal(bodies[2].system, bodies[3].system);
+  assert.deepEqual(bodies[2].system, bodies[3].system);
   assert.match(
     bodies[2].messages[0].content,
     /이번 요청을 포함해 남은 API 요청 횟수는 2회/,
@@ -2634,7 +2634,7 @@ test('Claude continuation preserves signed blocks and always sends a valid tool-
         content: [signed, redacted, { type: 'text', text: '' }, ...calls],
       });
     }
-    assert.match(body.system, /^review/);
+    assert.match(body.system[0].text, /^review/);
     assert.deepEqual(body.messages[1], {
       role: 'assistant',
       content: [signed, redacted, ...calls],
@@ -3453,6 +3453,126 @@ test('state comments add common on write and old comments without it still load'
   await github.saveState(13, { ...loaded, status: 'merged' }, 1);
   assert.equal(decode().common.status, 'completed');
   assert.equal(decode().status, 'merged');
+});
+
+test('Claude requests cache the fixed prefix and the growing conversation without rewriting history', async () => {
+  const bodies = [];
+  const limits = {
+    turns: 5,
+    reviewTurns: 5,
+    outputTokens: 1234,
+    edits: 80,
+    idleTimeout: 1000,
+    requestTimeout: 1000,
+    codexEffort: 'high',
+  };
+  const signed = { type: 'thinking', thinking: '', signature: 'signed-value' };
+  const run = (agent) =>
+    createModels({
+      keys: { codex: 'openai-mock', claude: 'anthropic-mock' },
+      modelNames: testModelNames,
+      limits,
+      log() {},
+      async request(_url, options) {
+        const body = JSON.parse(options.body);
+        bodies.push(body);
+        if (agent === 'codex')
+          return Response.json({
+            status: 'completed',
+            output: [
+              {
+                type: 'message',
+                content: [{ type: 'output_text', text: JSON.stringify(pass) }],
+              },
+            ],
+          });
+        // Explore until the final result turn, answer with an invalid result
+        // there, then pass on the format correction request.
+        if (!body.tool_choice)
+          return Response.json({
+            stop_reason: 'tool_use',
+            content: [
+              signed,
+              {
+                type: 'tool_use',
+                name: 'read_diff',
+                input: { line: bodies.length },
+                id: `toolu_${bodies.length}`,
+              },
+            ],
+          });
+        const corrected = bodies.filter((sent) => sent.tool_choice).length > 1;
+        return Response.json({
+          stop_reason: 'end_turn',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                corrected ? pass : { ...pass, status: 'unknown' },
+              ),
+            },
+          ],
+        });
+      },
+    }).run({
+      agent,
+      mode: 'review',
+      instructions: 'Review instructions',
+      context: 'Issue',
+      inspect: () => 'diff',
+    });
+
+  assert.deepEqual(await run('claude'), pass);
+  assert.equal(bodies.length, 5);
+  const ephemeral = { type: 'ephemeral' };
+  for (const [index, body] of bodies.entries()) {
+    const label = `request ${index + 1}`;
+    // The fixed prefix is one explicit breakpoint and never changes.
+    assert.deepEqual(
+      body.system,
+      [
+        {
+          type: 'text',
+          text: 'Review instructions',
+          cache_control: ephemeral,
+        },
+      ],
+      label,
+    );
+    assert.deepEqual(body.tools, bodies[0].tools, label);
+    assert.deepEqual(body.output_config, bodies[0].output_config, label);
+    // Messages already sent are resent unchanged, signed blocks included.
+    if (index) {
+      const previous = bodies[index - 1].messages;
+      assert.deepEqual(
+        body.messages.slice(0, previous.length),
+        previous,
+        label,
+      );
+      assert.ok(body.messages.length > previous.length, label);
+    }
+    // No breakpoint is placed on message blocks by hand.
+    assert.doesNotMatch(JSON.stringify(body.messages), /cache_control/, label);
+    assert.doesNotMatch(JSON.stringify(body.tools), /cache_control/, label);
+  }
+  // Exploration turns cache the conversation; the result turns, where
+  // tool_choice invalidates the message cache, do not write it again.
+  assert.deepEqual(
+    bodies.map((body) => [body.cache_control, body.tool_choice]),
+    [
+      [ephemeral, undefined],
+      [ephemeral, undefined],
+      [ephemeral, undefined],
+      [undefined, { type: 'none' }],
+      [undefined, { type: 'none' }],
+    ],
+  );
+  assert.deepEqual(bodies[1].messages[1].content[0], signed);
+
+  bodies.length = 0;
+  assert.deepEqual(await run('codex'), pass);
+  assert.equal(bodies.length, 1);
+  assert.doesNotMatch(JSON.stringify(bodies[0]), /cache_control/);
 });
 
 test('Codex requests change nothing before the turn guidance that ends the input', async () => {

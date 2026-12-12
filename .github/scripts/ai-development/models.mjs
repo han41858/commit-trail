@@ -546,7 +546,21 @@ export function createModels({
               }
             : {
                 model,
-                system: instructions,
+                // tools and system form a prefix that stays readable when
+                // tool_choice changes, so it gets its own cache breakpoint.
+                system: [
+                  {
+                    type: 'text',
+                    text: instructions,
+                    cache_control: { type: 'ephemeral' },
+                  },
+                ],
+                // The growing conversation is cached automatically. The final
+                // result turns set tool_choice to none, which invalidates the
+                // message cache: a write there would rarely be read back.
+                ...(finalOutput
+                  ? {}
+                  : { cache_control: { type: 'ephemeral' } }),
                 messages: input,
                 max_tokens: limits.outputTokens,
                 output_config: { format: { type: 'json_schema', schema } },
