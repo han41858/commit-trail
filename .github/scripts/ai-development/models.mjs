@@ -501,6 +501,11 @@ export function createModels({
           ? '지금 최종 구조화 결과를 반환하세요. 근거가 부족하면 needs_human을 반환하고 진행을 막는 구체적인 이유를 설명하세요.'
           : `이번 요청을 포함해 남은 API 요청 횟수는 ${turnLimit - turn + 1}회입니다. 근거가 충분해지면 최종 구조화 결과를 반환하세요.`;
         if (isCodex) {
+          // The fixed instructions open the input so they stay in the cached
+          // prefix. The per-turn guidance is sent after the conversation and
+          // is not kept, so nothing before it changes between requests.
+          if (!input.length)
+            input.push({ role: 'developer', content: instructions });
           if (nextMessage) input.push({ role: 'user', content: nextMessage });
         } else {
           const note = [nextMessage, guidance].filter(Boolean).join('\n\n');
@@ -515,8 +520,7 @@ export function createModels({
           isCodex
             ? {
                 model,
-                instructions: instructions + `\n${guidance}`,
-                input,
+                input: [...input, { role: 'developer', content: guidance }],
                 store: false,
                 include: ['reasoning.encrypted_content'],
                 max_output_tokens: limits.outputTokens,
