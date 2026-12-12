@@ -96,10 +96,12 @@
 .monitor-repository-spacer {
   min-width: var(--edge);
 }
-.monitor-repository-name {
+.monitor-repository-label {
+  --name-reveal-width: min(24px, 35%);
+  position: relative;
   display: block;
   flex: none;
-  /* Prefer a centered fit, but allow room for an ellipsis in narrow columns. */
+  /* Keep the original centering and leading clearance for the drag handle. */
   max-width: min(
     calc(100% - var(--name-start) - var(--edge)),
     max(2em, calc(100% - 2 * var(--name-start)))
@@ -107,10 +109,113 @@
   min-width: 0;
   line-height: 1.3;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.monitor-name-measurer,
+.monitor-name-probe {
+  display: block;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+.monitor-name-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.monitor-repository-name {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.monitor-repository-label[data-truncated='true'] .monitor-repository-name {
+  right: var(--name-reveal-width);
+}
+.monitor-name-short,
+.monitor-name-track {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.monitor-name-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  visibility: hidden;
+}
+@media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+  .monitor-repository-name[data-scrollable='true']:is(
+      [data-mouse-hovered='true'],
+      :focus-visible
+    )
+    .monitor-name-short {
+    visibility: hidden;
+    transition: visibility 0s 350ms;
+  }
+  .monitor-repository-name[data-scrollable='true']:is(
+      [data-mouse-hovered='true'],
+      :focus-visible
+    )
+    .monitor-name-track {
+    animation: monitor-name-travel var(--name-duration) linear 350ms forwards;
+  }
+}
+@keyframes monitor-name-travel {
+  from {
+    visibility: visible;
+    transform: translateX(0);
+  }
+  to {
+    visibility: visible;
+    transform: translateX(var(--name-travel));
+  }
+}
+.monitor-name-reveal {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: var(--name-reveal-width);
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+}
+.monitor-name-reveal svg {
+  max-width: 100%;
+}
+.monitor-repository-label:not([data-truncated='true']) .monitor-name-reveal {
+  visibility: hidden;
+}
+.monitor-name-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.monitor-name-dialog::backdrop {
+  background: transparent;
+}
+.monitor-name-panel {
+  position: relative;
+  width: min(480px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.monitor-name-panel h2 {
+  margin: 0;
+  font-size: 17px;
 }
 .monitor-reorder-handle {
   /* Place the handle in the leading spacer without shifting the link. */

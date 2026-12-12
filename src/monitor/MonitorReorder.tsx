@@ -8,6 +8,10 @@ import {
   type PointerEvent,
 } from 'react';
 import { monitorDropTarget } from './monitorReorder';
+import {
+  MonitorRepositoryName,
+  MonitorRepositoryNameDialog,
+} from './MonitorRepositoryName';
 
 type Entry = { repository: string };
 type Drag = {
@@ -47,6 +51,7 @@ export const MonitorReorder = memo(function MonitorReorder({
     dropAnimation = useRef<Animation | undefined>(undefined);
   const [visual, setVisual] = useState<Visual | null>(null),
     [announcement, setAnnouncement] = useState('');
+  const [fullRepository, setFullRepository] = useState<string | null>(null);
   const reset = useCallback((message = '', update = true) => {
     if (longPress.current !== null) window.clearTimeout(longPress.current);
     longPress.current = null;
@@ -61,6 +66,11 @@ export const MonitorReorder = memo(function MonitorReorder({
   }, []);
   useEffect(() => {
     reset();
+    setFullRepository((repository) =>
+      entries.some((entry) => entry.repository === repository)
+        ? repository
+        : null,
+    );
     return () => reset('', false);
   }, [entries, reset]);
   useEffect(() => {
@@ -255,15 +265,10 @@ export const MonitorReorder = memo(function MonitorReorder({
                 )}
               </svg>
             </button>
-            <a
-              className="monitor-repository-name"
-              href={`https://github.com/${entry.repository}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={entry.repository}
-            >
-              {entry.repository}
-            </a>
+            <MonitorRepositoryName
+              repository={entry.repository}
+              onShowFullName={setFullRepository}
+            />
             <span className="monitor-repository-spacer" aria-hidden="true" />
           </h2>
         ))}
@@ -297,6 +302,12 @@ export const MonitorReorder = memo(function MonitorReorder({
             aria-hidden="true"
           />
         </>
+      )}
+      {fullRepository !== null && (
+        <MonitorRepositoryNameDialog
+          repository={fullRepository}
+          onClose={() => setFullRepository(null)}
+        />
       )}
       <div className="monitor-order-status" role="status" aria-live="polite">
         {announcement}
