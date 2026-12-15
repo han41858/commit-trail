@@ -539,7 +539,7 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 - `ai-development` Environment는 기본 브랜치 `main`만 허용한다. 외부 공통 Action의 전체 SHA 실행을 Actions 정책에서 허용하는지 확인한다.
 - 저장소 라벨은 `ai:develop`, `ai:develop:claude`, `ai:sequential`, `preview`, `ai:manual-merge`, `ai:stop`이다. 이전 엔진은 `ai:develop:codex`도 인식하지만 현재 저장소에 이 라벨 정의는 없다.
 - 기존 모델 실행에 사용하는 `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`의 설정 범위와 접근 권한을 전환 전에 확인한다.
-- v2에는 저장소별 `AI_STATE_KEY`와 별도의 `AI_PUBLISH_TOKEN`·`AI_MERGE_TOKEN`이 필요하다. 관리자는 `ai-development` Environment에서 세 값의 존재와 역할별 권한을 확인한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
+- v2는 `ai-development` Environment의 `AI_STATE_KEY`와 단일 `AI_GITHUB_TOKEN`을 사용한다. 개발과 완료 Job이 같은 PAT를 받으며, PAT 권한은 Commit Trail의 Contents와 Pull requests 읽기·쓰기로 한정한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
 
 [ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
 공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
@@ -568,7 +568,7 @@ Vercel Git Integration이 만드는 GitHub Deployment의 환경은 `Preview`다.
 
 v2 후보 정책에서는 의존성, 잠금 파일, Vite·TypeScript 및 Vercel 설정 변경을 직접 작업으로 진행한다. 변경 허용 경로와 검사 이미지가 제한되므로 자동 개발 라벨을 붙이기 전에 완료 조건에 필요한 파일을 확인한다. 두 개발 라벨이 함께 있으면 v2에서는 Codex가 우선하며, 프리뷰 승인은 Issue 라벨 해제가 담당한다. 전환 PR에서 이 규칙을 AGENTS.md와 운영 문서에 함께 반영한다.
 
-공통 정책 기준은 ai-native `547c8ee603024f972183b7f7cae008816f001bbf`, 엔진 기준은 ai-dev-workflows `90a27fae1bdfde24d7dc300ac78f9eb54f72169800964aba32ab2d244586b65d`다.
+공통 정책 기준은 ai-native `547c8ee603024f972183b7f7cae008816f001bbf`, 엔진 기준은 ai-dev-workflows `46c266ea2d6ab3bc1511c9e19bf09ddd3c46f2c8590befa7a80b7f3470ae26c5`다.
 
 1. 운영 설정 및 프리뷰 확인을 완료한다. 현재 Vercel Preview는 빌드마다 바뀌는 형제 호스트를 사용한다. 프로젝트 전용 고정 호스트의 실제 배포 증거를 확보하거나, 공통 엔진이 프로젝트별 동적 호스트와 신뢰된 작성자를 확인하도록 지원한 뒤 엔진 SHA를 다시 검증한다.
 2. `.github/ai-development/Dockerfile`을 저장소 루트를 컨텍스트로 빌드한다. 기본 브랜치의 **AI 검증 이미지 게시** 워크플로를 수동 실행해 GHCR에 게시한다. Job Summary의 digest를 기록하고 공통 엔진의 격리 러너가 자격 증명 없이 이미지를 내려받을 수 있는지 확인한다. 잠금 파일이 바뀌면 이미지를 다시 빌드한다. 운영 엔진의 오프라인 Docker에서 후보 포맷과 전체 검사를 확인한다.
