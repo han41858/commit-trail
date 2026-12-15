@@ -48,6 +48,16 @@ function workPull(pr, repository, base) {
   );
 }
 
+async function previewRequest(github, pull) {
+  if (await github.previewRequested(pull.number)) return 'issue';
+  if (pull.labels?.some(({ name }) => name === 'preview')) return 'pull';
+}
+
+export async function identifyPreviewHead(github, pull, repository, base) {
+  if (workPull(pull, repository, base) && (await previewRequest(github, pull)))
+    return pull.head.sha;
+}
+
 export async function deployPreview({
   github,
   repository,
@@ -72,17 +82,18 @@ export async function deployPreview({
   )
     return;
 
-  async function eligible() {
+  async function requestKind() {
     const current = await github.pull(state.pull);
-    return (
-      workPull(current, repository, base) &&
-      current.head.sha === state.head &&
-      current.head.ref === state.branch &&
-      (await github.previewRequested(state.pull))
-    );
+    if (
+      !workPull(current, repository, base) ||
+      current.head.sha !== state.head ||
+      current.head.ref !== state.branch
+    )
+      return;
+    return previewRequest(github, current);
   }
 
-  if (!(await eligible())) return;
+  if (!(await requestKind())) return;
   const ci = await checkRequiredCI(
     github,
     { ...defaults, base },
@@ -92,10 +103,11 @@ export async function deployPreview({
   if (!ci.ok) return;
   const existing = await github.previewCheck(state);
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (!(await eligible())) return;
+    if (!(await requestKind())) return;
     const deployment = await findGitPreview(github, state.head);
     if (deployment) {
-      if (!(await eligible())) return;
+      const kind = await requestKind();
+      if (!kind) return;
       await github.setPreviewCheck(state, {
         id: existing?.id,
         deployment: String(deployment.id),
@@ -110,14 +122,14 @@ export async function deployPreview({
         throw new Error('현재 PR 커밋의 Vercel 빌드가 실패했습니다.');
       await github.notice(
         state.pull,
-        `커밋 ${state.head}의 [Vercel 프리뷰](${deployment.url})가 준비됐습니다. AI PR은 확인 후 AI 자동 개발의 preview_approved_head에 이 SHA를 입력해 주세요.`,
+        `커밋 ${state.head}의 [Vercel 프리뷰](${deployment.url})가 준비됐습니다.${kind === 'issue' ? ' AI PR은 확인 후 AI 자동 개발의 preview_approved_head에 이 SHA를 입력해 주세요.' : ''}`,
         `vercel-preview-${state.head}`,
       );
       return;
     }
     if (attempt + 1 < attempts) await sleep();
   }
-  if (!(await eligible())) return;
+  if (!(await requestKind())) return;
   const summary =
     '현재 PR 커밋의 Vercel Git 연동 프리뷰를 확인하지 못했습니다. Vercel에서 빌드 상태를 확인한 뒤 다시 실행하세요.';
   await github.setPreviewCheck(state, {
@@ -182,8 +194,8 @@ async function main() {
 
   if (!workPull(pull, repository, base)) return;
   if (process.argv.includes('--identify')) {
-    if (!(await github.previewRequested(pull.number))) return;
-    appendFileSync(env.GITHUB_OUTPUT, `head=${pull.head.sha}\n`);
+    const head = await identifyPreviewHead(github, pull, repository, base);
+    if (head) appendFileSync(env.GITHUB_OUTPUT, `head=${head}\n`);
     return;
   }
   if (pull.head.sha !== env.PREVIEW_HEAD) return;

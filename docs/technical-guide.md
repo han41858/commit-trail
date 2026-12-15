@@ -211,6 +211,9 @@ Actions 조회와 실행 상태는 GitHub의 실행 ID·상태를 사용하며, 
 
 ### 요청형 PR 프리뷰
 
+PR에만 `preview` 라벨을 붙이면 기존 CI 후속 실행이나 프리뷰 워크플로 수동 실행에서 현재 HEAD의 검증 결과와 링크를 제공한다.
+머지 전 확인을 요구하려면 연결 Issue에 라벨을 붙인다.
+
 화면 배치, 그래프 렌더링, PWA처럼 머지 전에 실제 브라우저에서 확인할 변경은 Issue에 `preview` 라벨을 붙인다.
 AI 작업은 실행 라벨보다 먼저 붙인다. PR은 GitHub가 닫힐 이슈로 인식하는 방식으로 연결한다(예: `Closes #123`).
 문서·CI·자동화 변경은 기본적으로 라벨 없이 검증한다.
@@ -530,6 +533,14 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 
 #### 공통 엔진으로 전환하는 조건
 
+##### 운영 설정
+
+- 활성 `main` Ruleset은 GitHub Actions의 **테스트 및 빌드** 검사와 최신 기준 반영을 요구한다. 저장소에서 squash 머지를 허용하고, `main`은 Ruleset으로 squash만 허용한다.
+- `ai-development` Environment는 기본 브랜치 `main`만 허용한다. 외부 공통 Action의 전체 SHA 실행을 Actions 정책에서 허용하는지 확인한다.
+- 저장소 라벨은 `ai:develop`, `ai:develop:claude`, `ai:sequential`, `preview`, `ai:manual-merge`, `ai:stop`이다. 이전 엔진은 `ai:develop:codex`도 인식하지만 현재 저장소에 이 라벨 정의는 없다.
+- 기존 모델 실행에 사용하는 `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`의 설정 범위와 접근 권한을 전환 전에 확인한다.
+- v2에는 저장소별 `AI_STATE_KEY`와 별도의 `AI_PUBLISH_TOKEN`·`AI_MERGE_TOKEN`이 필요하다. 관리자는 `ai-development` Environment에서 세 값의 존재와 역할별 권한을 확인한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
+
 [ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
 공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
 다음 계약까지 함께 검증해야 실행 진입점을 교체할 수 있다.
@@ -544,6 +555,14 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
   실제 전환 전 신규 승인을 일시 중지하고 같은 라벨을 처리하는 실행 진입점이 하나인지 확인한다.
 - 복귀 시 기존 상태와 예약을 보존하고, 사용한 엔진 커밋과 검증한 설정으로 되돌린다. 구 엔진이 읽을 수 없는
   새 엔진 기록은 담당자가 인수한다.
+
+##### Vercel 프리뷰
+
+Vercel Git Integration이 만드는 GitHub Deployment의 환경은 `Preview`다. 현재 PR HEAD와 SHA가 같고 최신 상태가 성공이어야 한다. Commit Trail은 Deployment와 상태의 Vercel 봇 ID를 확인하고 `commit-trail-<빌드 ID>-han41858.vercel.app` 형식으로 호스트를 제한한다. 실제 성공 배포 `8554208514`에서도 이 형식을 확인했다.
+
+기존 CI 성공 후 또는 수동 프리뷰 검증에서, PR의 `preview` 라벨로도 프리뷰 검사와 링크를 제공한다. 기존 엔진의 머지 대기는 연결 Issue의 `preview`와 전체 `preview_approved_head`를 기준으로 한다. 공통 엔진 v2에서는 Issue의 프리뷰 라벨 제거가 승인 이벤트이며, 현재 HEAD의 배포와 링크를 기록한 뒤 쓰기 권한자가 해제해야 한다. 새 HEAD나 새 배포에서는 이전 승인을 재사용할 수 없다. `ai:manual-merge`가 활성 상태이면 프리뷰 확인 후에도 자동 머지하지 않는다.
+
+공통 엔진 v2의 `preview.host`는 고정 호스트와 하위 도메인만 비교한다. 현재 프로젝트의 Vercel 호스트는 서로 다른 `vercel.app` 형제 호스트이므로, 한 배포의 호스트를 고정하면 다음 배포가 차단되고 `vercel.app` 전체를 허용하면 검증 범위가 넓어진다. 프로젝트 범위의 동적 호스트 및 신뢰된 배포 작성자를 검증할 수 있는 엔진 설정이 전환의 선행 조건이다.
 
 ##### v2 적용과 복귀
 
