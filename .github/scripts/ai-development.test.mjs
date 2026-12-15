@@ -275,6 +275,7 @@ function fixture({
     config,
     issueNumber: 13,
     eventLabel: label,
+    approvedIssue: structuredClone(data.issue),
     runId: 100,
     attempt: 1,
     async develop({ developer, feedback }) {
@@ -495,6 +496,20 @@ test('three different reviews and an unchanged finding stop at their respective 
   assert.equal(repeated.data.commits.length, 2);
 });
 
+test('a queued label event cannot start work on an edited or unverified Issue', async () => {
+  const { data, run } = fixture();
+  const approvedIssue = structuredClone(data.issue);
+  data.issue.body = 'Changed after approval';
+  await run();
+  await run({ approvedIssue: undefined });
+  assert.equal(data.notes.size, 1);
+  assert.equal(data.record, null);
+  assert.deepEqual(data.events, []);
+  assert.deepEqual(data.commits, []);
+  data.issue.body = approvedIssue.body;
+  assert.equal((await run()).status, 'merged');
+});
+
 test('conflicting labels block startup with a deduplicated notice; unlabeled and manual first runs do no work', async () => {
   const { data, run } = fixture();
   data.issue.labels.push({ name: 'ai:develop:codex' });
@@ -605,7 +620,10 @@ test('a chain reserves only the dependent whose immediate predecessor merged', a
     job.github.hasMergedClosingPull = async (issue) => merged.has(issue);
   }
   await b.run();
-  await c.run({ issueNumber: 14 });
+  await c.run({
+    issueNumber: 14,
+    approvedIssue: { ...c.data.issue, number: 14 },
+  });
   const jobs = new Map([
     [13, b],
     [14, c],
