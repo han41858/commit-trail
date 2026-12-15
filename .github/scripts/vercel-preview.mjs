@@ -48,6 +48,16 @@ function workPull(pr, repository, base) {
   );
 }
 
+async function previewRequest(github, pull) {
+  if (await github.previewRequested(pull.number)) return 'issue';
+  if (pull.labels?.some(({ name }) => name === 'preview')) return 'pull';
+}
+
+export async function identifyPreviewHead(github, pull, repository, base) {
+  if (workPull(pull, repository, base) && (await previewRequest(github, pull)))
+    return pull.head.sha;
+}
+
 export async function deployPreview({
   github,
   repository,
@@ -80,8 +90,7 @@ export async function deployPreview({
       current.head.ref !== state.branch
     )
       return;
-    if (await github.previewRequested(state.pull)) return 'issue';
-    if (current.labels?.some(({ name }) => name === 'preview')) return 'pull';
+    return previewRequest(github, current);
   }
 
   if (!(await requestKind())) return;
@@ -185,8 +194,8 @@ async function main() {
 
   if (!workPull(pull, repository, base)) return;
   if (process.argv.includes('--identify')) {
-    if (!(await github.previewRequested(pull.number))) return;
-    appendFileSync(env.GITHUB_OUTPUT, `head=${pull.head.sha}\n`);
+    const head = await identifyPreviewHead(github, pull, repository, base);
+    if (head) appendFileSync(env.GITHUB_OUTPUT, `head=${head}\n`);
     return;
   }
   if (pull.head.sha !== env.PREVIEW_HEAD) return;
