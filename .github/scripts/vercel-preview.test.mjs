@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deployPreview, findGitPreview } from './vercel-preview.mjs';
+import {
+  deployPreview,
+  findGitPreview,
+  identifyPreviewHead,
+} from './vercel-preview.mjs';
 
 const repository = 'han41858/commit-trail';
 const head = 'a'.repeat(40);
@@ -181,4 +185,23 @@ test('preview verification excludes PRs from main or targeting another branch', 
   data.current.base.ref = 'maintenance';
   await run({ pull: data.current });
   assert.deepEqual(data.writes, []);
+});
+
+test('a pull-only preview label reports the current deployment without Issue approval instructions', async () => {
+  const { data, github, run } = fixture();
+  data.requested = false;
+  assert.equal(
+    await identifyPreviewHead(github, data.current, repository, 'main'),
+    undefined,
+  );
+  data.current.labels = [{ name: 'preview' }];
+  assert.equal(
+    await identifyPreviewHead(github, data.current, repository, 'main'),
+    head,
+  );
+  await run();
+  assert.equal(data.writes[0].check.url, url);
+  const [notice] = data.notices.values();
+  assert.match(notice, /Vercel 프리뷰/);
+  assert.doesNotMatch(notice, /preview_approved_head/);
 });

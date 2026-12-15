@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       pull:
-        description: 'Pull request number linked to an Issue with the preview label'
+        description: 'Pull request number with a preview label on the PR or linked Issue'
         required: true
         type: number
 
