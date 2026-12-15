@@ -182,3 +182,14 @@ test('preview verification excludes PRs from main or targeting another branch', 
   await run({ pull: data.current });
   assert.deepEqual(data.writes, []);
 });
+
+test('a pull-only preview label reports the current deployment without Issue approval instructions', async () => {
+  const { data, run } = fixture();
+  data.requested = false;
+  data.current.labels = [{ name: 'preview' }];
+  await run();
+  assert.equal(data.writes[0].check.url, url);
+  const [notice] = data.notices.values();
+  assert.match(notice, /Vercel 프리뷰/);
+  assert.doesNotMatch(notice, /preview_approved_head/);
+});
