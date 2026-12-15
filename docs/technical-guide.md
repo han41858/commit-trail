@@ -533,6 +533,14 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 
 #### 공통 엔진으로 전환하는 조건
 
+##### 운영 설정
+
+- 활성 `main` Ruleset은 GitHub Actions의 **테스트 및 빌드** 검사와 최신 기준 반영을 요구한다. 저장소에서 squash 머지를 허용하고, `main`은 Ruleset으로 squash만 허용한다.
+- `ai-development` Environment는 기본 브랜치 `main`만 허용한다. 외부 공통 Action의 전체 SHA 실행을 Actions 정책에서 허용하는지 확인한다.
+- 저장소 라벨은 `ai:develop`, `ai:develop:claude`, `ai:sequential`, `preview`, `ai:manual-merge`, `ai:stop`이다. 이전 엔진은 `ai:develop:codex`도 인식하지만 현재 저장소에 이 라벨 정의는 없다.
+- 기존 모델 실행에 사용하는 `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`의 설정 범위와 접근 권한을 전환 전에 확인한다.
+- v2에는 저장소별 `AI_STATE_KEY`와 별도의 `AI_PUBLISH_TOKEN`·`AI_MERGE_TOKEN`이 필요하다. 관리자는 `ai-development` Environment에서 세 값의 존재와 역할별 권한을 확인한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
+
 [ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
 공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
 다음 계약까지 함께 검증해야 실행 진입점을 교체할 수 있다.
