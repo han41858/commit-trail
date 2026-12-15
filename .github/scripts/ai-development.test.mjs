@@ -502,7 +502,13 @@ test('a queued label event cannot start work on an edited or unverified Issue', 
   data.issue.body = 'Changed after approval';
   await run();
   await run({ approvedIssue: undefined });
-  assert.equal(data.notes.size, 1);
+  assert.deepEqual([...data.notes.keys()], ['13:approval-scope-100']);
+  // A later label event on the same Issue is stopped with its own notice.
+  await run({ runId: 101 });
+  assert.deepEqual(
+    [...data.notes.keys()],
+    ['13:approval-scope-100', '13:approval-scope-101'],
+  );
   assert.equal(data.record, null);
   assert.deepEqual(data.events, []);
   assert.deepEqual(data.commits, []);

@@ -411,7 +411,9 @@ export async function runPipeline({
     await github.notice(
       issueNumber,
       '실행 라벨을 붙였을 때의 Issue 제목·본문을 현재 내용과 확인할 수 없습니다. 현재 요청을 확인한 뒤 실행 라벨을 제거하고 다시 붙이세요.',
-      'approval-scope-changed',
+      // One notice per label event: a re-approved Issue that is edited again
+      // while queued is told again, and a re-run of the same event is not.
+      `approval-scope-${runId}`,
     );
     return;
   }
