@@ -1,5 +1,5 @@
 FROM node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
 RUN git --version
 WORKDIR /opt/commit-trail
-COPY package.json package-lock.json ./
+COPY --chmod=0644 package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
