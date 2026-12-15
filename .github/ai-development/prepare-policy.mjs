@@ -18,12 +18,7 @@ export function preparePolicy(image, host) {
     base: 'main',
     preview: { environment: 'Preview', host },
     allow: ['src/', 'public/', 'assets/', 'docs/', 'index.html', 'README.md'],
-    protect: [
-      'docs/technical-guide.md',
-      'docs/ai-development-cutover-settings.md',
-      'docs/ai-development-preview-cutover.md',
-      'docs/ai-development-v2-cutover.md',
-    ],
+    protect: ['docs/technical-guide.md'],
     image,
     format: {
       name: 'format',
