@@ -28,7 +28,8 @@ export function preparePolicy(image, host) {
     checks: [
       {
         name: 'test-and-build',
-        command: `${lockedDependencies} && ln -s /opt/commit-trail/node_modules node_modules && npm run format:check && npm test && node --test --test-isolation=none .github/scripts/*.test.mjs && npm run build`,
+        // Vite writes its bundled config under node_modules in the scratch checkout.
+        command: `${lockedDependencies} && mkdir node_modules && ln -s /opt/commit-trail/node_modules/* /opt/commit-trail/node_modules/.bin node_modules/ && npm run format:check && npm test && node --test --test-isolation=none .github/scripts/*.test.mjs && npm run build`,
         timeoutSeconds: 180,
       },
     ],
