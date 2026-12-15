@@ -8,10 +8,10 @@
 
 ## 전환 전에 확인할 설정
 
-| 위치 | 확인할 항목 |
-| --- | --- |
+| 위치                                 | 확인할 항목                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
 | `ai-development` Environment Secrets | `AI_STATE_KEY`, `AI_PUBLISH_TOKEN`, `AI_MERGE_TOKEN`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` |
-| Actions Variables | `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL` |
-| Actions 정책 | 선택한 전체 SHA의 공통 Action 실행 허용 |
+| Actions Variables                    | `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`                                                         |
+| Actions 정책                         | 선택한 전체 SHA의 공통 Action 실행 허용                                                     |
 
 현재 통합 자격 증명으로 Secret 및 Variable 목록 API가 HTTP 403을 반환한다. 관리자는 값의 노출 없이 설정 유무와 Scope를 확인한다. 상태 서명 키는 저장소별로 생성해 보존한다. 게시 토큰과 머지 토큰은 별도 자격 증명으로 발급하고 대상 저장소로 한정한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
