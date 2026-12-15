@@ -323,6 +323,7 @@ export async function runPipeline({
   config,
   issueNumber,
   eventLabel,
+  approvedIssue,
   resume,
   ciCompletion,
   onState,
@@ -397,6 +398,25 @@ export async function runPipeline({
   }
   if (!existing && (issue.state !== 'open' || labels.includes('ai:stop')))
     return;
+
+  if (
+    !existing &&
+    (approvedIssue?.number !== issueNumber ||
+      typeof approvedIssue.title !== 'string' ||
+      !(
+        approvedIssue.body === null || typeof approvedIssue.body === 'string'
+      ) ||
+      fingerprint(approvedIssue) !== fingerprint(issue))
+  ) {
+    await github.notice(
+      issueNumber,
+      '실행 라벨을 붙였을 때의 Issue 제목·본문을 현재 내용과 확인할 수 없습니다. 현재 요청을 확인한 뒤 실행 라벨을 제거하고 다시 붙이세요.',
+      // One notice per label event: a re-approved Issue that is edited again
+      // while queued is told again, and a re-run of the same event is not.
+      `approval-scope-${runId}`,
+    );
+    return;
+  }
 
   const developer =
     existing?.state.developer ?? executionLabels.get(eventLabel);

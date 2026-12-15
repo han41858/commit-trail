@@ -318,6 +318,7 @@ async function main(usageTracker, report) {
       previewApprovedHead,
       onState: report.record,
       eventLabel: event.label?.name,
+      approvedIssue: resume ? undefined : event.issue,
       runId: Number(env.GITHUB_RUN_ID),
       attempt: Number(env.GITHUB_RUN_ATTEMPT),
       verifyConfiguration: async () => {

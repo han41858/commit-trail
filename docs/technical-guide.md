@@ -252,7 +252,8 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 ### AI 개발과 교차 리뷰
 
 실행 라벨은 작업과 `main` 자동 머지를 승인하며, 라벨 해제나 개발 역할 변경 시
-개발·게시·자동 머지를 중단한다. 자동화나 검증 정책을 바꾸는 PR은 Draft 게시와 교차 리뷰까지 수행하고, 필수 CI가
+개발·게시·자동 머지를 중단한다. 첫 실행 전에도 라벨 부여 당시의 Issue 제목·본문을 현재 내용과 대조한다.
+대조 자료가 없거나 내용이 다르면 모델을 호출하기 전에 중단하며, 현재 내용을 검토한 뒤 실행 라벨을 다시 붙여 승인한다. 자동화나 검증 정책을 바꾸는 PR은 Draft 게시와 교차 리뷰까지 수행하고, 필수 CI가
 통과한 뒤 담당자가 정책 변경을 검토해 직접 머지한다.
 이 상태는 `manual_policy_merge` 사유를 기록하고 실행을 정상 종료한다. 머지 후 기존 후속 워크플로가 PR과
 Issue 종료를 확인해 상태를 갱신한다. 후속 처리가 누락되면 기존 Issue 번호로 수동 재개해 종료만 확인할 수 있다.
@@ -298,7 +299,7 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
 | `mergeCommit` + `needs_human`, 또는 `merged`               | 각각 머지 확인 후 Issue 종료 대기, 머지와 Issue 종료 완료        |
 
 상태 표식에는 ai-native의
-[상태 기록 공통 필드](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-state.md)에
+[상태 기록 공통 필드](https://github.com/han41858/ai-native/blob/d9d2c7c77c9a03f5ae0b57bf3fc65f9e3d5656af/docs/ai-automation-state.md)에
 따른 `common` 객체를 함께 기록한다. 내부 상태의 필드 이름과 값은 그대로 두고, 기록할 때마다 내부 상태에서
 `common`을 새로 만든다. 엔진은 `common`을 읽지 않으며 `common`이 없는 기존 상태 댓글도 그대로 읽는다.
 
@@ -527,14 +528,31 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 자동화 설정을 복구할 때는 새 실행을 동결한 뒤 보호된 `main`에 복구 PR을 반영하고, 필요한 Environment와 Ruleset
 설정을 함께 확인한다. 운영 배포 복구에는 이전 정상 Vercel 배포 또는 검증한 revert PR을 사용한다.
 
+#### 공통 엔진으로 전환하는 조건
+
+[ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
+공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
+다음 계약까지 함께 검증해야 실행 진입점을 교체할 수 있다.
+
+- `preview` 이슈의 Vercel 프리뷰와 현재 PR HEAD를 대조하고, 사람이 확인한 전체 SHA에서만 머지를 재개한다.
+  새 HEAD는 새 확인을 요구한다.
+- 기존 엔진의 개발·머지 승인 및 순차 처리 정책을 대조한다. 공통 엔진의 별도 `ai:merge` 승인이나
+  저장소별 개발 역할을 적용하려면 운영 정책 변경을 먼저 결정한다.
+- 기존 댓글의 내부 상태, 작업 브랜치, PR, 예약과 누적 예산을 인계할 수 있는지 확인한다. 공통 관측용
+  `common` 객체는 엔진 인계 기록으로 사용하지 않는다. 인계가 불가능한 작업은 기존 엔진에서 완료하거나 사람이 인수한다.
+- 공통 엔진의 프로젝트별 검사 이미지와 잠금 파일 일치, 보호 경로, Actions 자격 증명 및 배포 트리거를 검증한다.
+  실제 전환 전 신규 승인을 일시 중지하고 같은 라벨을 처리하는 실행 진입점이 하나인지 확인한다.
+- 복귀 시 기존 상태와 예약을 보존하고, 사용한 엔진 커밋과 검증한 설정으로 되돌린다. 구 엔진이 읽을 수 없는
+  새 엔진 기록은 담당자가 인수한다.
+
 #### AI 자동화 변경 검토
 
 Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단계, 관련 Issue·PR·실행 시도를 먼저 보여 준다.
 Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
 기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/63a5a06d42b09bc5eecb6714b5a52820983c2ecf/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/d9d2c7c77c9a03f5ae0b57bf3fc65f9e3d5656af/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/d9d2c7c77c9a03f5ae0b57bf3fc65f9e3d5656af/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
