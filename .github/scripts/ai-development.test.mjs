@@ -75,16 +75,6 @@ const heads = ['b', 'c', 'd', '1', '2', '3', '4', '5'].map((char) =>
 const mergeCommit = 'e'.repeat(40);
 const pass = { status: 'pass', findings: [], summary: '통과' };
 
-test('dependency follow-up uses the same setup-node pin as the development workflow', () => {
-  const pin = (filename) =>
-    readFileSync(
-      new URL(`../workflows/${filename}`, import.meta.url),
-      'utf8',
-    ).match(/uses: actions\/setup-node@([a-f0-9]{40})\b/)?.[1];
-  const expected = pin('ai-development.yml');
-  assert(expected);
-  assert.equal(pin('ai-development-dependencies.yml'), expected);
-});
 const changes = (defect = '잘못된 값', line = 3) => ({
   status: 'changes_requested',
   summary: '수정 필요',
@@ -1816,28 +1806,6 @@ test('a successful merge leaves no stop notice', async () => {
   );
 });
 
-test('every AI development job shares one queued concurrency group', () => {
-  const groups = [
-    'ai-development.yml',
-    'ai-development-cleanup.yml',
-    'ai-development-ci-followup.yml',
-  ]
-    .map((name) =>
-      readFileSync(new URL(`../workflows/${name}`, import.meta.url), 'utf8'),
-    )
-    .flatMap((text) => [
-      ...text.matchAll(
-        /concurrency:\n\s+group: (.+)\n\s+queue: max\n\s+cancel-in-progress: false/g,
-      ),
-    ])
-    .map((match) => match[1]);
-  assert.deepEqual(groups, [
-    'ai-development-${{ github.repository }}',
-    'ai-development-${{ github.repository }}',
-    'ai-development-${{ github.repository }}',
-  ]);
-});
-
 test('active development detects run titles for the same issue', async () => {
   const reservation = '12345678-1234-1234-1234-123456789abc';
   let candidate = '';
@@ -1872,55 +1840,6 @@ test('active development detects run titles for the same issue', async () => {
   }
   candidate = 'AI development for Issue #13';
   assert.equal(await github.hasActiveDevelopment(13, 'main', {}), false);
-});
-
-test('AI follow-up triggers exclude ordinary CI before jobs are queued', () => {
-  const cleanup = readFileSync(
-    new URL('../workflows/ai-development-cleanup.yml', import.meta.url),
-    'utf8',
-  );
-  const followup = readFileSync(
-    new URL('../workflows/ai-development-ci-followup.yml', import.meta.url),
-    'utf8',
-  );
-  const entrypoint = readFileSync(
-    new URL('./ai-development/run.mjs', import.meta.url),
-    'utf8',
-  );
-  assert.match(
-    cleanup,
-    /workflow_run:\n\s+workflows: \[AI 자동 개발\]\n\s+branches: \[main\]\n\s+types: \[completed\]/,
-  );
-  assert.match(cleanup, /conclusion != 'success'/);
-  assert.match(cleanup, /conclusion != 'skipped'/);
-  assert.match(cleanup, /run\.mjs --reconcile/);
-  assert.doesNotMatch(cleanup, /identify-ci-issue|complete-ci/);
-  assert.match(
-    followup,
-    /workflow_run:\n\s+workflows: \[CI\]\n\s+branches: \['ai\/issue-\*'\]\n\s+types: \[completed\]/,
-  );
-  assert.match(followup, /workflow_run\.event == 'pull_request'/);
-  assert.match(followup, /workflow_run\.conclusion != ''/);
-  assert.match(
-    followup,
-    /workflow_run\.head_repository\.full_name == github\.repository/,
-  );
-  assert.deepEqual(
-    [...followup.matchAll(/^  ([\w-]+):$/gm)].map((match) => match[1]),
-    ['workflow_run', 'complete-ci'],
-  );
-  for (const suffix of ['-codex', '-claude'])
-    assert.ok(
-      followup.includes(
-        `endsWith(github.event.workflow_run.head_branch, '${suffix}')`,
-      ),
-    );
-  assert.ok(
-    entrypoint.includes(String.raw`/^ai\/issue-([1-9]\d*)-(codex|claude)$/`),
-  );
-  assert.match(followup, /ref:.*github\.event\.repository\.default_branch/);
-  assert.match(followup, /AI_AUTOMATION_TOKEN:/);
-  assert.match(followup, /run\.mjs --complete-ci/);
 });
 
 test('provider requests use the configured turn, output and effort budget', async () => {

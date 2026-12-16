@@ -230,9 +230,9 @@ Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실
 `main`과 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `main`을
 작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
 
-PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
-**AI 자동 개발 → Run workflow**에서 `main`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
-자동 머지를 재개한다. 커밋이 바뀌면 프리뷰와 확인을 다시 거친다.
+PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 Issue 상태 댓글에 현재 HEAD의 링크가
+게시된 뒤 쓰기 권한자가 프리뷰를 확인하고 Issue의 `preview` 라벨을 제거한다. HEAD나 배포가 바뀌면 이전 승인은
+재사용할 수 없으며, `ai:manual-merge`가 남아 있으면 자동 머지가 보류된다.
 
 이 방식으로 전환한 뒤 이전 워크플로에서만 쓰던 `vercel-preview` Environment 설정을 정리할 수 있다. 다른
 워크플로가 참조하지 않는지 확인한 후 `VERCEL_TOKEN` Secret과 `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`
@@ -253,6 +253,9 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 저장소의 JSON을 변경해도 GitHub에서 활성화된 Ruleset은 자동으로 바뀌지 않는다.
 
 ### AI 개발과 교차 리뷰
+
+현재 실행과 복구에는 아래의 **공통 엔진 v2 운영**을 적용한다. 이 절의 기존 내부 엔진 상태, 예약과 수동 입력은
+전환 이전 실행 기록을 해석하고 복귀하는 데 참고한다.
 
 실행 라벨은 작업과 `main` 자동 머지를 승인하며, 라벨 해제나 개발 역할 변경 시
 개발·게시·자동 머지를 중단한다. 첫 실행 전에도 라벨 부여 당시의 Issue 제목·본문을 현재 내용과 대조한다.
@@ -531,51 +534,25 @@ Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그
 자동화 설정을 복구할 때는 새 실행을 동결한 뒤 보호된 `main`에 복구 PR을 반영하고, 필요한 Environment와 Ruleset
 설정을 함께 확인한다. 운영 배포 복구에는 이전 정상 Vercel 배포 또는 검증한 revert PR을 사용한다.
 
-#### 공통 엔진으로 전환하는 조건
+#### 공통 엔진 v2 운영
 
-##### 운영 설정
+`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 같은 공통 엔진 SHA에 고정하며,
+`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment에 `AI_STATE_KEY`,
+`AI_GITHUB_TOKEN`, 두 모델 API 키를 두고 Actions 모델 변수를 설정한다. PAT는 이 저장소의 Contents와 Pull requests
+읽기·쓰기로 제한하고 보호 규칙 우회 권한을 부여하지 않는다.
 
-- 활성 `main` Ruleset은 GitHub Actions의 **테스트 및 빌드** 검사와 최신 기준 반영을 요구한다. 저장소에서 squash 머지를 허용하고, `main`은 Ruleset으로 squash만 허용한다.
-- `ai-development` Environment는 기본 브랜치 `main`만 허용한다. 외부 공통 Action의 전체 SHA 실행을 Actions 정책에서 허용하는지 확인한다.
-- 저장소 라벨은 `ai:develop`, `ai:develop:claude`, `ai:sequential`, `preview`, `ai:manual-merge`, `ai:stop`이다. 이전 엔진은 `ai:develop:codex`도 인식하지만 현재 저장소에 이 라벨 정의는 없다.
-- 기존 모델 실행에 사용하는 `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`의 설정 범위와 접근 권한을 전환 전에 확인한다.
-- v2는 `ai-development` Environment의 `AI_STATE_KEY`와 단일 `AI_GITHUB_TOKEN`을 사용한다. 개발과 완료 Job이 같은 PAT를 받으며, PAT 권한은 Commit Trail의 Contents와 Pull requests 읽기·쓰기로 한정한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
-
-[ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
-공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
-다음 계약까지 함께 검증해야 실행 진입점을 교체할 수 있다.
-
-- `preview` 이슈의 Vercel 프리뷰와 현재 PR HEAD를 대조하고, 사람이 확인한 전체 SHA에서만 머지를 재개한다.
-  새 HEAD는 새 확인을 요구한다.
-- 기존 엔진의 개발·머지 승인 및 순차 처리 정책을 대조한다. 공통 엔진의 별도 `ai:merge` 승인이나
-  저장소별 개발 역할을 적용하려면 운영 정책 변경을 먼저 결정한다.
-- 기존 댓글의 내부 상태, 작업 브랜치, PR, 예약과 누적 예산을 인계할 수 있는지 확인한다. 공통 관측용
-  `common` 객체는 엔진 인계 기록으로 사용하지 않는다. 인계가 불가능한 작업은 기존 엔진에서 완료하거나 사람이 인수한다.
-- 공통 엔진의 프로젝트별 검사 이미지와 잠금 파일 일치, 보호 경로, Actions 자격 증명 및 배포 트리거를 검증한다.
-  실제 전환 전 신규 승인을 일시 중지하고 같은 라벨을 처리하는 실행 진입점이 하나인지 확인한다.
-- 복귀 시 기존 상태와 예약을 보존하고, 사용한 엔진 커밋과 검증한 설정으로 되돌린다. 구 엔진이 읽을 수 없는
-  새 엔진 기록은 담당자가 인수한다.
-
-##### Vercel 프리뷰
-
-Vercel Git Integration이 만드는 GitHub Deployment의 환경은 `Preview`다. 현재 PR HEAD와 SHA가 같고 최신 상태가 성공이어야 한다. Commit Trail은 Deployment와 상태의 Vercel 봇 ID를 확인하고 `commit-trail-<빌드 ID>-han41858.vercel.app` 형식으로 호스트를 제한한다. 실제 성공 배포 `8554208514`에서도 이 형식을 확인했다.
-
-기존 CI 성공 후 또는 수동 프리뷰 검증에서, PR의 `preview` 라벨로도 프리뷰 검사와 링크를 제공한다. 기존 엔진의 머지 대기는 연결 Issue의 `preview`와 전체 `preview_approved_head`를 기준으로 한다. 공통 엔진 v2에서는 Issue의 프리뷰 라벨 제거가 승인 이벤트이며, 현재 HEAD의 배포와 링크를 기록한 뒤 쓰기 권한자가 해제해야 한다. 새 HEAD나 새 배포에서는 이전 승인을 재사용할 수 없다. `ai:manual-merge`가 활성 상태이면 프리뷰 확인 후에도 자동 머지하지 않는다.
-
-공통 엔진 v2의 `preview.host`는 고정 호스트와 하위 도메인만 비교한다. 현재 프로젝트의 Vercel 호스트는 서로 다른 `vercel.app` 형제 호스트이므로, 한 배포의 호스트를 고정하면 다음 배포가 차단되고 `vercel.app` 전체를 허용하면 검증 범위가 넓어진다. 프로젝트 범위의 동적 호스트 및 신뢰된 배포 작성자를 검증할 수 있는 엔진 설정이 전환의 선행 조건이다.
-
-##### v2 적용과 복귀
-
-v2 후보 정책에서는 의존성, 잠금 파일, Vite·TypeScript 및 Vercel 설정 변경을 직접 작업으로 진행한다. 변경 허용 경로와 검사 이미지가 제한되므로 자동 개발 라벨을 붙이기 전에 완료 조건에 필요한 파일을 확인한다. 두 개발 라벨이 함께 있으면 v2에서는 Codex가 우선하며, 프리뷰 승인은 Issue 라벨 해제가 담당한다. 전환 PR에서 이 규칙을 AGENTS.md와 운영 문서에 함께 반영한다.
-
-공통 정책 기준은 ai-native `547c8ee603024f972183b7f7cae008816f001bbf`, 엔진 기준은 ai-dev-workflows `46c266ea2d6ab3bc1511c9e19bf09ddd3c46f2c8590befa7a80b7f3470ae26c5`다.
-
-1. 운영 설정 및 프리뷰 확인을 완료한다. 현재 Vercel Preview는 빌드마다 바뀌는 형제 호스트를 사용한다. 프로젝트 전용 고정 호스트의 실제 배포 증거를 확보하거나, 공통 엔진이 프로젝트별 동적 호스트와 신뢰된 작성자를 확인하도록 지원한 뒤 엔진 SHA를 다시 검증한다.
-2. `.github/ai-development/Dockerfile`을 저장소 루트를 컨텍스트로 빌드한다. 기본 브랜치의 **AI 검증 이미지 게시** 워크플로를 수동 실행해 GHCR에 게시한다. Job Summary의 digest를 기록하고 공통 엔진의 격리 러너가 자격 증명 없이 이미지를 내려받을 수 있는지 확인한다. 잠금 파일이 바뀌면 이미지를 다시 빌드한다. 운영 엔진의 오프라인 Docker에서 후보 포맷과 전체 검사를 확인한다.
-3. `node .github/ai-development/prepare-policy.mjs IMAGE@sha256:DIGEST VERIFIED_PREVIEW_HOST`로 정책을 생성하고 검토한다. `.github/ai-development.json`에 설치하고 일회성 생성기와 그 테스트를 제거해 이 JSON을 유일한 정책 원본으로 둔다. 고정한 공통 엔진의 설치기로 개발·대조·호환성 세 호출부를 한 번에 생성하고 `--check`로 검증한다. 기존 진입점은 별도 임시 스냅샷에 보관하고, 배포 및 CI 워크플로는 유지한다.
-4. 새 개발 승인을 일시 중지한다. 열린 작업 PR, 라벨·실행, 예약과 누적 예산을 확인한다. 기존 상태는 v2의 서명 기록과 호환되지 않으므로 기존 엔진이 끝내거나 담당자가 인수한다. 진행 기록은 보존한다. `ai:develop:codex`를 사용한 이슈는 자동 변환 없이 검토하고, 새 승인이 필요한 작업만 `ai:develop`으로 승인한다.
-5. 개발·대조·호환성 호출부를 활성화하는 커밋에서 이전 개발·CI 후속·중단 복구·의존성 워크플로의 진입점을 종료한다. 이전 호출부의 체크아웃이나 재실행이 새 정책을 시작하지 않는지 확인한다. 전환 전에는 두 엔진이 같은 이벤트를 처리하지 않도록 한다.
-6. 역할 우선순위, 중단, 선행 작업, 기준 갱신 후 CI, PR HEAD별 프리뷰 승인, 수동 머지 후 종료를 확인한다. 외부 배포와 실제 이슈 쓰기는 별도 운영 확인으로 기록한다. 이상이 있으면 신규 승인을 멈추고 전환 커밋을 되돌린다. 양쪽 엔진의 상태 기록과 키는 보존하고 이관되지 않은 작업은 담당자가 직접 확인한다.
+- `ai:develop`은 Codex 개발·Claude 리뷰, `ai:develop:claude`는 반대 역할이다. 둘 다 있으면 Codex 개발을 우선한다.
+  이전 별칭 `ai:develop:codex`를 사용한 작업은 기존 기록을 확인하고 새 승인에 `ai:develop`을 사용한다.
+- `ai:stop`은 실행을 중단한다. `ai:sequential`은 GitHub 하위 이슈 순서와 개별 승인을 확인한다. 선행 작업이 대기하면
+  다음 작업도 기다린다. 상위 이슈의 종료는 담당자가 판단한다.
+- 공통 엔진은 `Preview` 환경과 현재 HEAD를 대조하고, Vercel 배포와 최신 상태의 작성자가 `vercel[bot]`인지 확인한다.
+  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR 라벨만으로는 결과 링크를 제공한다.
+- 의존성·잠금 파일, Vite·TypeScript·Vercel 설정은 직접 작업으로 처리한다. 잠금 파일 변경 후 **AI 검증 이미지 게시**를
+  `main`에서 실행하고 새 digest를 정책에 반영한다.
+- 중단 복구는 **AI 후속 작업 대조**의 상태를 확인한 뒤, 필요한 경우 **AI 자동 개발**에서 Issue 번호와 `resume=true`로
+  재개한다. 상태가 없는 기존 승인 이슈는 현재 범위를 확인한 사용자의 새 라벨 부여가 필요하다.
+- 복귀가 필요하면 신규 승인을 중지하고 전환 커밋을 되돌린다. 이전·현재 엔진의 상태, 예약, 비밀과 예산 기록을 보존하고
+  호환되지 않는 미결 작업은 담당자가 인수한다.
 
 #### AI 자동화 변경 검토
 

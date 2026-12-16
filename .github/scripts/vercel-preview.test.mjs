@@ -203,5 +203,5 @@ test('a pull-only preview label reports the current deployment without Issue app
   assert.equal(data.writes[0].check.url, url);
   const [notice] = data.notices.values();
   assert.match(notice, /Vercel 프리뷰/);
-  assert.doesNotMatch(notice, /preview_approved_head/);
+  assert.doesNotMatch(notice, /preview 라벨을 제거/);
 });

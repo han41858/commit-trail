@@ -1,81 +1,86 @@
 name: AI 자동 개발
-run-name: "AI 자동 개발 · 이슈 #${{ github.event.issue.number || inputs.issue }}${{ inputs.base_recovery && format(' · 기준 복구 {0}', inputs.base_recovery) || '' }}"
+run-name: 'AI 자동 개발 · 이슈 #${{ github.event.issue.number || inputs.issue }}'
 
 on:
   issues:
-    types: [labeled]
+    types: [labeled, unlabeled]
   workflow_dispatch:
     inputs:
       issue:
-        description: 'Number of a previously started AI Issue'
-        required: true
+        description: 이슈 번호
         type: number
-      dependency_resume:
-        description: 'Reservation ID for automatic dependency resume'
-        required: false
-        type: string
-      base_recovery:
-        description: 'Reservation ID for automatic base recovery'
-        required: false
-        type: string
-      confirmed_head:
-        description: 'Verified full branch HEAD after an uncertain publication'
-        required: false
-        type: string
-      preview_approved_head:
-        description: 'Full PR HEAD SHA of the Preview you personally verified'
-        required: false
-        type: string
+        required: true
+      resume:
+        description: 사람 확인 후 수동 재개
+        type: boolean
+        default: false
 
 permissions: {}
+concurrency:
+  group: ai-issue-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
 
 jobs:
-  pipeline:
-    name: 개발 및 교차 리뷰
+  develop:
+    name: 개발 및 독립 리뷰
     if: >-
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'workflow_dispatch' ||
-       contains(fromJSON('["ai:develop","ai:develop:codex","ai:develop:claude"]'), github.event.label.name))
-    # Serialize state changes with CI follow-up and dependency resume.
-    concurrency:
-      group: ai-development-${{ github.repository }}
-      queue: max
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    environment: ai-development
+       (github.event.action == 'labeled' && (github.event.label.name == 'ai:develop' || github.event.label.name == 'ai:develop:claude')) ||
+       (github.event.action == 'unlabeled' &&
+        (github.event.label.name == 'preview' || github.event.label.name == 'ai:manual-merge') &&
+        (contains(github.event.issue.labels.*.name, 'ai:develop') || contains(github.event.issue.labels.*.name, 'ai:develop:claude'))))
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    environment: ai-development
     permissions:
-      actions: read
-      checks: write
-      contents: write
+      contents: read
       issues: write
-      pull-requests: write
+      pull-requests: read
+      actions: read
+      deployments: read
+    outputs:
+      ready: ${{ steps.develop.outputs.ready }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: 승인된 이슈 개발
+        id: develop
+        uses: han41858/ai-dev-workflows@ac5c3373cd5a9a0abf8b99fd2d89e4631f33fd0472cb7410737cd6a2d6f5ffb5
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .nvmrc
-      - name: npm 다운로드 캐시 위치 확인
-        id: npm-cache
-        run: |
-          printf 'path=%s\n' "$(npm config get cache)" >> "$GITHUB_OUTPUT"
-          printf 'arch=%s\n' "$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
-      # Match setup-node's npm cache key in CI, without saving candidate caches.
-      - name: CI npm 다운로드 캐시 복원
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-        continue-on-error: true
-        with:
-          path: ${{ steps.npm-cache.outputs.path }}
-          key: node-cache-${{ runner.os }}-${{ steps.npm-cache.outputs.arch }}-npm-${{ hashFiles('package-lock.json') }}
-      - name: 개발 및 리뷰 실행
-        run: node .github/scripts/ai-development/run.mjs
+          stage: develop
         env:
           GH_TOKEN: ${{ github.token }}
-          AI_NPM_CACHE_DIR: ${{ steps.npm-cache.outputs.path }}/_cacache
-          AI_AUTOMATION_TOKEN: ${{ secrets.AI_AUTOMATION_TOKEN }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_STATE_KEY: ${{ secrets.AI_STATE_KEY }}
+          AI_GITHUB_TOKEN: ${{ secrets.AI_GITHUB_TOKEN }}
           AI_CODEX_MODEL: ${{ vars.AI_CODEX_MODEL }}
           AI_CLAUDE_MODEL: ${{ vars.AI_CLAUDE_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  complete:
+    name: 기준 확인 및 머지
+    needs: develop
+    if: needs.develop.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: ai-development
+    concurrency:
+      group: ai-merge-${{ github.event.repository.default_branch }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: read
+      deployments: read
+    steps:
+      - name: 현재 HEAD의 검증과 승인 재확인
+        uses: han41858/ai-dev-workflows@ac5c3373cd5a9a0abf8b99fd2d89e4631f33fd0472cb7410737cd6a2d6f5ffb5
+        with:
+          stage: complete
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AI_STATE_KEY: ${{ secrets.AI_STATE_KEY }}
+          AI_GITHUB_TOKEN: ${{ secrets.AI_GITHUB_TOKEN }}
+          AI_CODEX_MODEL: ${{ vars.AI_CODEX_MODEL }}
+          AI_CLAUDE_MODEL: ${{ vars.AI_CLAUDE_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
