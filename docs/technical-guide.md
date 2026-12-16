@@ -230,9 +230,9 @@ Vercel 봇이 현재 커밋의 빌드 실패를 기록하면 PR 검사에도 실
 `main`과 PR 번호를 선택한다. 오래된 작업 브랜치에 아직 Git 연동 배포가 없다면 배포를 허용하는 최신 `main`을
 작업 브랜치에 반영하고, 새 HEAD에서 리뷰와 CI를 다시 진행한다.
 
-PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 성공한 프리뷰를 확인한 사람이 Actions의
-**AI 자동 개발 → Run workflow**에서 `main`, Issue 번호, `preview_approved_head`에 확인한 전체 SHA를 입력해
-자동 머지를 재개한다. 커밋이 바뀌면 프리뷰와 확인을 다시 거친다.
+PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR은 Issue 상태 댓글에 현재 HEAD의 링크가
+게시된 뒤 쓰기 권한자가 프리뷰를 확인하고 Issue의 `preview` 라벨을 제거한다. HEAD나 배포가 바뀌면 이전 승인은
+재사용할 수 없으며, `ai:manual-merge`가 남아 있으면 자동 머지가 보류된다.
 
 이 방식으로 전환한 뒤 이전 워크플로에서만 쓰던 `vercel-preview` Environment 설정을 정리할 수 있다. 다른
 워크플로가 참조하지 않는지 확인한 후 `VERCEL_TOKEN` Secret과 `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`
@@ -254,92 +254,8 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 
 ### AI 개발과 교차 리뷰
 
-실행 라벨은 작업과 `main` 자동 머지를 승인하며, 라벨 해제나 개발 역할 변경 시
-개발·게시·자동 머지를 중단한다. 첫 실행 전에도 라벨 부여 당시의 Issue 제목·본문을 현재 내용과 대조한다.
-대조 자료가 없거나 내용이 다르면 모델을 호출하기 전에 중단하며, 현재 내용을 검토한 뒤 실행 라벨을 다시 붙여 승인한다. 자동화나 검증 정책을 바꾸는 PR은 Draft 게시와 교차 리뷰까지 수행하고, 필수 CI가
-통과한 뒤 담당자가 정책 변경을 검토해 직접 머지한다.
-이 상태는 `manual_policy_merge` 사유를 기록하고 실행을 정상 종료한다. 머지 후 기존 후속 워크플로가 PR과
-Issue 종료를 확인해 상태를 갱신한다. 후속 처리가 누락되면 기존 Issue 번호로 수동 재개해 종료만 확인할 수 있다.
-
-저장소 쓰기 권한자가 열린 Issue에 실행 라벨 하나를 추가하면 기본 브랜치 `main`에서 `AI 자동 개발`이 GitHub
-호스팅 Ubuntu 러너로 실행한다. 필요한 라벨은 저장소에 미리 만든다. 실행 라벨이 여러 개면 시작하지 않는다.
-
-- `ai:develop` 또는 `ai:develop:codex`: OpenAI Codex가 개발하고 Anthropic Claude가 리뷰한다.
-- `ai:develop:claude`: Anthropic Claude가 개발하고 OpenAI Codex가 리뷰한다.
-
-[Issue 작성과 분할 기준](#자동-개발-issue-작성과-분할)에 따라 변경과 검증 조건을 적는다. 첫 실행은 역할과
-Issue·`main`의 기준 상태를 기록한다.
-컨트롤러는 개발 모델의 편집을 검증한 뒤 `ai/issue-<number>-<developer>`에 커밋하고 `main` 대상 Draft PR 하나를
-연다. 리뷰 모델은 Git 스냅샷과 전체 diff를 읽고, 컨트롤러는 구조화한 지적 사항을 PR 댓글로 남긴다. 수정 요청은
-원래 개발 모델에 돌려보내며 같은 기준 커밋의 리뷰 한도 3회에 도달하거나, 같은 결함이 반복되거나, 모델이 사람의
-판단을 요청하면 멈춘다. 댓글만 요청하면 리뷰할 Draft PR이 없으므로 상태 댓글의 사유를 확인하고 구체적인 편집을
-새 Issue에 적는다.
-
-PR의 **AI review** 검사는 현재 커밋의 교차 리뷰 상태를 **테스트 및 빌드**와 별도로 표시한다.
-대기·진행·통과 또는 실패·조치 필요 상태를 확인할 수 있다. 작업이 멈추면 검사에서 연결된 Issue의 사유를 확인한다.
-교차 리뷰를 통과한 뒤 필수 CI에서 멈추면 리뷰 검사는 통과로 유지한다.
-
-리뷰가 통과하면 현재 PR HEAD의 **테스트 및 빌드** 상태를 한 번 확인한다. CI가 진행 중이면
-`awaiting_ci`를 기록하고 실행을 종료해 공유 큐를 비운다. CI가 아직 조회되지 않거나 승인 필요·실패·취소 상태면
-`needs_human`을 기록하고 알린다. PR에서 CI를 확인하고 필요할 때 같은 Issue를 수동 재개한다. 저장소 정책에 따라
-**Approve workflows to run**을 눌러야 할 수 있다. 같은 SHA의
-교차 리뷰와 CI가 모두 통과하면 Draft를 해제한다. 머지 직전에 현재 HEAD의 승인·의존성·CI·교차 리뷰를 다시
-확인하고 그 SHA로 `main`에 스쿼시 머지를 요청한다. PR과 머지 커밋, Issue의 `completed` 종료를 확인하면
-Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 링크를 기록한다. 충돌·PR 또는 HEAD 변경·머지
-거부는 사람이 확인한다.
-
-실행 상태 댓글은 `version`, `status`, `reasonCode`, `head`, `pull`, 모델 예약 및 복구 횟수를 기록한다.
-기존 상태는 다음 대응 관계로 해석한다.
-
-| 표시 또는 기록                                             | 의미                                                             |
-| ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| `queued`, `developing`, `reviewing`, `revising`, `merging` | 대기 중이거나 해당 단계 진행 중                                  |
-| `needs_human` + `waitingForDependencies`                   | 선행 PR 확인 대기                                                |
-| `awaiting_ci`                                              | 현재 HEAD의 CI 진행 중                                           |
-| `needs_human` + `awaitingCI`                               | CI에 조치 필요. `ciStatus`에서 실패·취소·승인 필요·미확인을 구분 |
-| `recovering_base`, `awaiting_preview`                      | 기준 갱신 복구 중이거나 사람이 프리뷰를 확인하는 중              |
-| `reasonCode: stopped`, `needs_human`, `failed`             | 명시적으로 중단, 사람 조치 필요, 자동화 오류                     |
-| `mergeCommit` + `needs_human`, 또는 `merged`               | 각각 머지 확인 후 Issue 종료 대기, 머지와 Issue 종료 완료        |
-
-상태 표식에는 ai-native의
-[상태 기록 공통 필드](https://github.com/han41858/ai-native/blob/d9d2c7c77c9a03f5ae0b57bf3fc65f9e3d5656af/docs/ai-automation-state.md)에
-따른 `common` 객체를 함께 기록한다. 내부 상태의 필드 이름과 값은 그대로 두고, 기록할 때마다 내부 상태에서
-`common`을 새로 만든다. 엔진은 `common`을 읽지 않으며 `common`이 없는 기존 상태 댓글도 그대로 읽는다.
-
-- 필수 필드 `version`(`1`), `issue`, `status`, `runId`, `attempt`, `updatedAt`을 기록한다. `common.runId`와
-  `common.attempt`는 이 기록을 쓴 Actions 실행(`GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`)이다. 내부 상태의 `runId`·
-  `attempt`는 엔진이 복구 대상 실행을 식별하는 값이므로, 선행 작업 확인이나 중단 복구가 기록할 때는 서로 다르다.
-- `pullNumber`는 PR이 생긴 뒤, `head`는 작업 브랜치 HEAD가 기준 커밋과 달라진 뒤 기록한다. `base`, `developer`,
-  `reviewer`는 값이 유효할 때 기록한다. `model`은 상태에 확인된 값이 없어 기록하지 않는다.
-- `reasonCode`를 기록하는 상태에는 `reason`과 `resumable`도 기록한다. `resumable`은 모델 호출 한도에 도달한
-  `model_budget_exhausted`만 `false`다.
-- 기록하는 실행의 ID·시도 번호를 알 수 없거나 아래 표에 없는 내부 상태이면 `common`을 기록하지 않는다.
-
-| 내부 상태                                 | `common.status`      | `common.phase` | `common.reasonCode`                          |
-| ----------------------------------------- | -------------------- | -------------- | -------------------------------------------- |
-| `queued`                                  | `queued`             | 생략           | 생략                                         |
-| `developing`                              | `developing`         | `development`  | 생략                                         |
-| `revising`                                | `developing`         | `revision`     | 생략                                         |
-| `reviewing`                               | `reviewing`          | `review`       | 생략                                         |
-| `merging`                                 | `waiting_merge`      | `merge`        | 생략                                         |
-| `awaiting_ci`                             | `waiting_ci`         | `ci`           | 생략                                         |
-| `recovering_base`                         | `recovering_base`    | `base_refresh` | 생략                                         |
-| `awaiting_preview`                        | `needs_human`        | 생략           | `awaiting_preview`                           |
-| `needs_human` + `mergeCommit`             | `merged`             | `completion`   | 생략                                         |
-| `needs_human` + 선행 작업 대기            | `waiting_dependency` | 생략           | 생략                                         |
-| `needs_human` + `awaitingCI` + `ciFailed` | `ci_failed`          | `ci`           | `ciStatus` 값                                |
-| `needs_human` + `awaitingCI`(실패 아님)   | `needs_human`        | `ci`           | `ciStatus` 값                                |
-| `needs_human` + `reasonCode: stopped`     | `stopped`            | 생략           | `stopped`                                    |
-| 그 밖의 `needs_human`                     | `needs_human`        | 생략           | 내부 `reasonCode`, 없으면 `action_required`  |
-| `failed`                                  | `failed`             | 생략           | 내부 `reasonCode`, 없으면 `automation_error` |
-| `merged`                                  | `completed`          | 생략           | 생략                                         |
-
-`common.reasonCode`에 쓰는 값은 `action_required`, `automation_error`, `interrupted`, `stopped`,
-`awaiting_preview`, `manual_policy_merge`, `model_budget_exhausted`와 CI 확인 결과 `failure`, `cancelled`,
-`approval_required`, `unconfirmed`다.
-
-내부 `merged`는 머지와 Issue 종료를 모두 확인한 상태이므로 공통 규격의 `completed`에 대응한다. 공통 규격의
-`repairing_ci`에 대응하는 내부 상태는 없다.
+현재 자동 개발은 공통 엔진 v2를 사용한다. 이전 실행의 입력, 상태와 복구 경로는
+[전환 직전 운영 가이드](https://github.com/han41858/commit-trail/blob/1921632fdcd18a6074ee91cdc9705ad087422ed2/docs/technical-guide.md#ai-개발과-교차-리뷰)에 기록돼 있다.
 
 #### 자동 개발 Issue 작성과 분할
 
@@ -354,228 +270,31 @@ Issue에 `merged`를 기록한다. 필수 CI 실패 시 실패 단계와 실행 
   변경이 필요한 단계는 GitHub의 **Blocked by**에 선행 Issue를 지정한다. 하위 목록의 순서만으로는 실행을
   제어할 수 없다. 모든 하위 작업과 전체 흐름을 확인한 뒤 상위 Issue를 완료한다.
 
-#### 공유 큐와 한 Issue의 CI 후속 처리
+#### 공통 엔진 v2 운영
 
-개발·정리·머지 후속 작업은 저장소 단위의 공유 동시성 그룹(`queue: max`, `cancel-in-progress: false`)을 사용한다.
-여러 작은 Issue에는 각각 실행 라벨을 붙여 큐에 넣는다. 작업은 대기한 순서대로 한 번에 하나씩 실행하며, 앞선
-작업이 머지됐다면 다음 새 Issue는 그 변경을 포함한 `main`을 사용한다. 앞선 Issue가 CI 대기로 큐를 비우면 다른
-작업이 먼저 진행될 수 있다. 큐는 실행을 직렬화하고, 컨트롤러가 별도로 Issue 의존성을 확인한다.
+`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 같은 공통 엔진 SHA에 고정하며,
+`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment에 `AI_STATE_KEY`,
+`AI_GITHUB_TOKEN`, 두 모델 API 키를 두고 Actions 모델 변수를 설정한다. PAT는 이 저장소의 Contents와 Pull requests
+읽기·쓰기로 제한하고 보호 규칙 우회 권한을 부여하지 않는다.
 
-GitHub Issue의 **Blocked by**에 선행 Issue를 지정할 수 있다. 컨트롤러는 최초 실행과 수동 재개에서 모델을
-호출하거나 작업 브랜치를 갱신하기 전에 이 관계를 조회한다. 각 선행 Issue를 닫도록 연결된 PR이 이 저장소의
-`main`에 실제로 머지돼야 한다. Issue를 닫은 상태만으로는 조건을 충족하지 않는다. 같은 부모 아래에 있어도
-**Blocked by** 관계가 없으면 독립적으로 처리한다.
+- `ai:develop`은 Codex 개발·Claude 리뷰, `ai:develop:claude`는 반대 역할이다. 둘 다 있으면 Codex 개발을 우선한다.
+  이전 별칭 `ai:develop:codex`를 사용한 작업은 기존 기록을 확인하고 새 승인에 `ai:develop`을 사용한다.
+- `ai:stop`은 실행을 중단한다. `ai:sequential`은 GitHub 하위 이슈 순서와 개별 승인을 확인한다. 선행 작업이 대기하면
+  다음 작업도 기다린다. 상위 이슈의 종료는 담당자가 판단한다.
+- 공통 엔진은 `Preview` 환경과 현재 HEAD를 대조하고, Vercel 배포와 최신 상태의 작성자가 `vercel[bot]`인지 확인한다.
+  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR 라벨만으로는 결과 링크를 제공한다.
+- 의존성·잠금 파일, Vite·TypeScript·Vercel 설정은 직접 작업으로 처리한다. 잠금 파일 변경 후 **AI 검증 이미지 게시**를
+  `main`에서 실행하고 새 digest를 정책에 반영한다.
+- 작업 브랜치는 `ai/issue-<번호>`다. CI가 진행 중이거나 선행 작업이 미완료이면 **AI 후속 작업 대조**가
+  매시 17분과 47분에 진행 조건을 다시 확인한다. CI 통과부터 다음 대조까지 최대 약 30분이 걸릴 수 있고,
+  GitHub Actions 예약이 지연되면 더 오래 걸릴 수 있다. 필요하면 대조를 수동으로 실행한다.
+- 중단 복구는 **AI 후속 작업 대조**의 상태를 확인한 뒤, 필요한 경우 **AI 자동 개발**에서 Issue 번호와 `resume=true`로
+  재개한다. 상태가 없는 기존 승인 이슈는 현재 범위를 확인한 사용자의 새 라벨 부여가 필요하다.
+- 복귀가 필요하면 신규 승인을 중지하고 전환 커밋을 되돌린다. 이전·현재 엔진의 상태, 예약, 비밀과 예산 기록을 보존하고
+  호환되지 않는 미결 작업은 담당자가 인수한다.
 
-선행 PR의 머지를 기다리거나 GitHub 조회에 실패하면 `needs_human`으로 기록한다. 자동 재개가 불가능하거나 조회 실패를 해결한 뒤에는 필요에 따라 기존 번호로 [수동 재개](#중단과-수동-재개)한다. 교차 리뷰를 통과했더라도 병합 직전에 의존성을 다시 확인한다.
-
-선행 PR이 `main`에 머지되면 **AI 개발 선행 작업 확인**이 보호된 `main`의 push에서 실행된다. 쓰기
-권한을 가진 작업은 그 push의 정확한 커밋에서만 코드를 읽는다. GitHub API로 push에 포함된 SHA와 같은 저장소의
-`main` 대상 PR의 실제 머지 커밋을 대조하고, 연결된 Issue를 확인한다.
-사람이 정책 변경 PR을 머지한 경우 Issue 종료도 확인한다. 의존성 때문에 멈춘 열린 후속 Issue에 대해
-모든 선행 PR의 머지와 실행 라벨을 다시 확인한 뒤
-기존 큐에 재개를 예약한다. `ai:stop`을 붙인 Issue는 예약하지 않는다. 중복 이벤트는 저장된 예약을 재사용하며
-수동 재개가 먼저 시작되면 대기 중인 자동 예약은 실행하지 않는다.
-예약 결과가 불명확하거나 선행 관계를 확인하지 못하면 이슈 상태와 Actions 실행을 확인하고 필요할 때 수동으로 재개한다.
-이 기능을 도입하기 전에 멈춘 Issue는 기존 번호로 수동 재개해 대기 상태를 한 번 갱신한다.
-
-`AI 개발 CI 후속 처리`는 `ai/issue-*` 브랜치에서 완료된 같은 저장소의 PR CI를 받는다.
-후속 job은 스크립트에서 작업 브랜치 이름과 Issue 번호를 검증한 뒤 상태를 읽는다.
-이미 리뷰를 통과해 CI를 기다리는 **같은 Issue의 같은 HEAD**만 이어서 처리한다. 다른 머지로 `main`이 바뀌었다면
-취소 이외의 완료 이벤트를 처리하는 후속 작업은 Issue에 `recovering_base` 상태를 기록하고 기존 개발 워크플로에 복구를
-한 번 예약한다. 취소 이벤트는 현재 CI가 취소된 상태일 때 그 상태를 기록한다. 이전 CI 실행의
-성공·실패 기록은 그대로 남으며 현재 진행 상태는 Issue의 상태 댓글에서 확인한다.
-예약된 실행이 시작 상태를 남기기 전에 실패하거나 취소되면 정리 워크플로가 예약을 해제하고 중단 댓글을 남긴다.
-
-#### 기준 브랜치 변경 자동 복구
-
-- 개발 커밋이나 PR을 게시하기 전이면 기존 수정안을 버리고 최신 `main`에서 개발·검증을 다시 시작한다.
-  브랜치만 만든 경우에는 자동화가 생성한 이력과 기록된 HEAD가 일치하고 기존 게시 기록이나 PR이 없을 때만
-  fast-forward한다. 두 경로는 Issue당 1회의 복구 한도를 공유한다.
-- 개발 커밋이나 PR을 게시했다면 Issue당 최대 2회 갱신한다. 커밋만 게시된 경우에는 Draft PR을 만든 뒤
-  기존 GitHub update-branch API로 갱신한다. 새 HEAD는 자체 교차 리뷰와 필수 CI를 모두
-  통과해야 한다. 기준 갱신으로 바뀐 HEAD의 리뷰는 새 기준에서 최대 3회까지 진행한다.
-- 자동 복구 전에 의존성, Issue 내용과 중단 라벨, PR과 브랜치 HEAD를 확인하고 횟수와 작업 예약을 Issue 상태에
-  먼저 기록한다. GitHub가 기준 병합을 거부한 충돌, 기준 이력 재작성, 수동 변경, 불확실한 게시·리뷰 결과는
-  사람이 확인한다. 개발 모델의 정확한 편집 적용·격리 검증 재시도는 기존 절차를 따른다.
-
-`AI 개발 중단 복구`는 `main`에서 완료된 `AI 자동 개발`의 중단 상태를 정리한다. 성공·스킵한 실행에는
-정리 러너를 할당하지 않는다. 일반 PR과 `main` push CI는 AI CI 후속 워크플로를 시작하지 않는다.
-`workflow_run`은 트리거에서 결론을 거를 수 없으므로 관련 AI 실행에 스킵 기록은 남을 수 있다.
-
-#### 모델과 자격 증명
-
-**Settings → Environments → ai-development → Deployment branches and tags**에서 `ai-development` Environment를
-설정하고 선택된 브랜치에 `main` **브랜치**만 추가한다. 태그나 와일드카드는 허용하지 않는다. 개발 작업과 CI 머지
-후속 작업은 이 Environment를 사용한다. 다음 세 Secret은 여기에 두고 Repository Secrets 사본을 삭제한다.
-
-- `OPENAI_API_KEY`: [OpenAI API 키](https://platform.openai.com/api-keys)로 설정한다. Codex는 Responses API와
-  `AI_CODEX_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Codex 카탈로그](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json)에서 확인한다.
-- `ANTHROPIC_API_KEY`: [Claude Console](https://console.anthropic.com/settings/keys)의 키로 설정한다. Claude는
-  Messages API와 `AI_CLAUDE_MODEL`에 지정한 모델을 사용한다. 모델 ID는 [공식 Anthropic SDK](https://github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/model.py)에서 확인한다.
-- `AI_AUTOMATION_TOKEN`: `han41858/commit-trail`로 범위를 제한한 fine-grained PAT를 사용한다. **Contents**,
-  **Pull requests**, **Workflows**는 읽기/쓰기, **Actions**, **Secrets**, **Environments**는 읽기 권한을 준다.
-  Workflows 쓰기는 `.github/workflows/` 커밋에 필요하고 읽기 권한은 Secret 값이 아닌 격리 메타데이터를 검사한다.
-  classic PAT를 사용한다면 `workflow` 스코프도 필요하다. 짧은 만료 기간과 저장소 범위 제한을 권장한다.
-  [GitHub PAT 안내](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)를 참조한다.
-
-**Settings → Secrets and variables → Actions → Variables**의 저장소 Actions 변수 `AI_CODEX_MODEL`과
-`AI_CLAUDE_MODEL`은 필수이며 모델 이름은 이 두 변수에서만 관리한다. 코드에 내장된 기본 모델은 없다. 한 실행에서
-한 공급자가 개발하고 다른 공급자가 리뷰하므로 두 변수가 모두 필요하다. 변수가 없거나 값이 비어 있으면(공백만
-있는 값 포함) 컨트롤러는 모델을 호출하기 전에 `needs_human`으로 중단하고 설정할 변수 이름을 상태 댓글에 기록한다.
-변수를 설정한 뒤 수동 재개한다. 모델을 호출하지 않는 CI 후속 처리·중단 복구·선행 작업 확인은 이 변수 없이
-동작한다. 예를 들어 Claude에 Opus를 사용하려면 `AI_CLAUDE_MODEL`을 `claude-opus-5-5`로 설정한다. 개발·리뷰 역할은
-그대로이고 해당 공급자 모델만 바뀐다. 이전 ID를 지정한 변수가 있으면 갱신한다. 선택한 모델은 구조화 출력과 도구 호출을 지원해야 하며 API 계정의 접근 권한도
-필요하다. 사용할 수 없는 모델이면 공급자 오류를 기록하고 중단하며 다른 모델로 자동 전환하지 않는다.
-
-기본 `GITHUB_TOKEN`은 상태·리뷰 댓글·Draft 해제에 사용한다. 브랜치·커밋·PR 게시와 스쿼시 머지에는
-`AI_AUTOMATION_TOKEN`을 사용해 일반 PR 및 머지 후 CI가 시작될 수 있도록 한다. 컨트롤러는 모델 실행과 게시
-변경 전에 Repository Secrets가 비어 있는지, 세 자격 증명이 `main` 전용 Environment에 있는지, Secret을 담은
-다른 Environment가 명시적인 `main` 브랜치로만 제한되는지 확인한다. 비어 있는 Preview·Production
-Environment에는 브랜치 제한이 필요하지 않다. 검사는 개인 소유 저장소만 지원하며 조직 Secret 상속은 별도 검토가
-필요하다. 권한 부족·안전하지 않은 정책·불완전한 메타데이터는 게시 전에 `needs_human`으로 처리한다. 워크플로
-커밋 권한 오류는 필요한 Workflows 권한을 안내한다. 격리 메타데이터 조회 오류는 실패한 저장소 API 경로와 HTTP 상태를
-상태 댓글에 기록한다. 401이면 게시 토큰의 만료·폐기 여부를, 403/404이면 토큰이 해당 저장소와 권한을 갖는지 확인한다.
-교체가 필요하면 새 토큰을 `ai-development`의 `AI_AUTOMATION_TOKEN`에 등록하고 기존 Issue 번호로 재개한다.
-
-#### 실행 격리와 게시 전 검증
-
-모델에는 Issue, 신뢰된 `AGENTS.md`, 제한된 Git 텍스트 스냅샷을 제공하며 도구에 셸·GitHub·공급자 자격 증명을
-노출하지 않는다. 워크플로·자동화·의존성 설정·`AGENTS.md`를 포함한 일반 텍스트를 Issue 범위 안에서 편집할 수
-있고 별도의 디렉터리 허용 목록은 없다. Git 내부 파일·`node_modules`·저장소 밖 경로·`.env` 비밀 파일·심볼릭
-링크·비텍스트·크기 초과 파일은 제외하며 `.env.example`은 허용한다. 잠금 파일을 포함해 UTF-8 파일당 읽기·편집
-한도는 1 MiB다.
-
-공급자 응답은 SSE로 받아 하나의 결과로 조합한다. `.github/scripts/ai-development/config.mjs`의 `limits`에서
-모델 API 호출은 개발 요청당 `turns` 30회, 리뷰 요청당 `reviewTurns` 45회로 제한한다. `reviewTurns`가 설정되지
-않으면 리뷰에도 `turns`를 적용한다. 출력은 API 호출당 32,000토큰, 편집은 개발 결과당 80개로 제한한다. 스트림의
-수신 유휴 한도는 5분, API 호출 전체 시간 한도는 30분이다. Codex의 추론 설정은 `medium`이다. 오류·조기 종료·
-무응답으로 결과를 알 수 없는 스트림은 자동으로 다시 요청하지 않는다. 공급자가 토큰 사용량을 반환하면 Actions
-로그에 기록한다. 모델 요청의 소요 시간도 함께 기록한다.
-
-AI 모델 사용량은 모델을 호출하는 Job의 Actions Summary와 `model_usage_attempt` 구조화 로그에 기록합니다. 실제 응답 모델(미제공 시 요청 모델), 개발·리뷰 역할, 요청 시도와 사용량 확보 응답 수, 입력·출력·총 토큰, 캐시 읽기·쓰기와 적중률을 구분합니다. 요청별 누적 사용량은 한 번만 합산하며 실패·재시도·중단에서 확보한 값도 남깁니다. 누락과 0을 구분하고 미완료 응답은 잠정값으로 표시합니다. OpenAI 일반 입력 산식은 실측 검증 전 확정하지 않으며 Claude 전체 입력은 일반 입력·캐시 생성·읽기를 합산합니다. 추론 토큰은 출력에 다시 합산하지 않습니다. 강제 취소 시 요약이 누락될 수 있습니다. 각 Job/실행 시도의 요약은 독립적이며, 기존 모델·요청 횟수 및 승인 정책은 유지합니다. 비용 환산은 별도 검토 사항입니다.
-
-Claude 요청에는 프롬프트 캐싱을 적용한다. 고정 지침(`system`)의 마지막 블록에 캐시 지점을 두어 도구 정의와 지침을
-항상 읽을 수 있게 하고, 탐색 턴에는 요청 최상위 `cache_control`(자동 캐싱, 5분 TTL)로 누적 대화를 캐시한다. 최종
-결과 턴과 형식 교정 턴은 `tool_choice: none`으로 메시지 캐시가 무효화되므로 대화를 다시 쓰지 않고 도구·지침 캐시만
-읽는다. `system`·`tools`와 이미 보낸 메시지는 바꾸지 않는다. Codex 요청은 공급자의 자동 캐시에 맡기며 별도 설정을
-두지 않는다. 실제 실행에서의 적중은 Actions Summary의 캐시 읽기·쓰기로 확인한다.
-
-Codex 요청은 최상위 `instructions`를 쓰지 않는다. 고정 지침은 `input`의 첫 `developer` 메시지로 보내고, 요청마다
-바뀌는 턴 안내는 그 요청의 `input` 끝에 `developer` 메시지로 붙이며 다음 요청에는 남기지 않는다. 턴 안내보다 앞선
-내용이 요청 사이에 바뀌지 않게 해 공급자의 자동 캐시 접두부에 들어가게 하려는 구조이며, 실제 실행에서 캐시
-읽기·쓰기와 일반 입력이 달라지는지는 Actions Summary로 확인한다.
-
-Issue당 개발·리뷰 모델 세션은 합계 26개까지 예약할 수 있다. 예약은 호출 전에 상태 댓글에 저장되며 수동 재개와
-기준 갱신 이후에도 누적된다. 이전 상태 댓글에 세션 수가 없으면 확인 가능한 완료 리뷰 수부터 계산한다. 마지막 호출
-기회를 남겨 형식 교정을 최대 한 번 시도한다. 개발의 `in_progress` 결과는 같은 대화에서 이어가며, 완료된 수정안만
-격리 검사에 넘긴다. 리뷰 형식 교정은 기존 지적이나 중단 결정을 승인으로 바꿀 수 없다.
-
-컨트롤러는 수정된 `package.json`과 `package-lock.json`에서 Docker로 `npm ci --ignore-scripts --no-audit --no-fund`를
-실행해 의존성을 설치하고, 두 파일의 내용으로 이미지를 캐시한다. 잠금 파일 불일치나 설치 실패는 수정 시도에
-검증 결과로 돌려준다. 그다음 자격 증명과 네트워크가 없는 별도 컨테이너에서 격리 검사를 실행한다.
-AI 워크플로는 일반 CI의 npm 다운로드 캐시를 복원해 의존성 설치에만 읽기 전용으로 제공한다.
-캐시에 없는 패키지는 레지스트리에서 받고, 설치는 항상 후보의 잠금 파일을 기준으로 한다.
-기존 PR 변경과 새 편집을 합쳐 문서만 바뀐 것으로 확인되면 PR CI와 같은 기준으로 포맷만 검사한다.
-코드·설정이 바뀌거나 비교가 불확실하면 아래의 `config.checks`를 모두 실행한다.
-격리 컨테이너에서는 변경한 파일만 Prettier로 포맷한 뒤 선택된 검사를 실행한다.
-무시 설정과 삭제한 파일은 그대로 처리하며, 검사에 사용한 포맷 결과를 커밋한다.
-Actions 로그에서 의존성 준비 시간과 같은 실행 내 캐시 적중 여부, 각 검사에 걸린 시간을 확인한다.
-격리 검사는 신뢰된 기준의 고정 명령으로 실행한다. `package.json`의 스크립트·의존성·오버라이드,
-`package-lock.json`, TypeScript·Vite 설정이 바뀌면 실행 도구나 검사 범위도 달라질 수 있어 사람이 머지를 결정한다.
-
-```sh
-npm run format:check
-npm test
-node --test --test-isolation=none .github/scripts/*.test.mjs
-npm run build
-```
-
-#### 중단과 수동 재개
-
-Issue에 `ai:stop`을 붙이면 컨트롤러가 다음 상태 점검에서 멈춘다. 즉시 실행을 끊어야 하면 Actions 실행을
-취소한다. 정리 워크플로는 활성 상태가 남은 중단 실행을 정리한다. 상태 댓글에는 마지막 기록 커밋·PR·Actions
-실행을 남긴다. 상태 댓글의 편집은 알림을 보내지 않으므로 `needs_human`이나 `failed`로 멈출 때 별도 중단
-댓글도 남긴다.
-
-1. 중단 댓글, 상태 댓글의 상세 사유, 필요한 경우 PR 지적 사항과 Actions 로그를 확인한다. 권한·격리 설정·CI 승인
-   등 보고된 원인을 먼저 해결한다. 컨트롤러 수정이 필요하면 그 변경을 먼저 `main`에 반영한다.
-2. Issue가 닫혔다면 다시 열고 `ai:stop`을 제거한다. 처음 승인한 개발 역할과 일치하는 실행 라벨 하나를 확인한다.
-   **Actions → AI 자동 개발 → Run workflow**에서 **main**과 기존 Issue 번호를 입력한다. 실행 라벨만 붙이는
-   동작은 이후 수동 재개를 대신하지 않는다.
-3. 자동화는 원래 역할과 작업 브랜치·PR을 재사용하며 Issue 제목·본문 및 PR·HEAD의 동시 변경이나 닫힌 PR을
-   확인한다. 요청 자체를 바꾸려면 새 Issue를 사용한다. 기준 변경 복구 한도는 같은 Issue를 재개해도 유지된다.
-4. 커밋·브랜치 갱신·PR 게시 결과를 확인하라는 안내가 나오면 이전 실행이 종료됐는지 먼저 확인한다. GitHub에서
-   작업 브랜치의 현재 커밋과 PR을 대조한 뒤, 수동 재개의 `confirmed_head`에 확인한 작업 브랜치의 전체 SHA를
-   입력한다. 현재 SHA가 달라졌거나 기록한 작업으로 설명할 수 없는 변경이 있으면 자동화가 멈춘다.
-
-탐색 한도나 결과 형식 검증으로 중단된 리뷰는 같은 이슈 번호로 수동 재개한다. API 응답을 확인할 수 없어
-직접 PR 검토를 요청하는 안내가 나오면 사람이 검토한다. 실제 호출 결과를 알 수 없는 리뷰는 자동으로 다시
-요청하지 않는다. 모델 API 오류는 상태 댓글에서 단계·회차·오류 분류를 확인한다.
-편집 원문이 없거나 여러 곳에 일치하면 파일과 편집 번호를 알려 개발 모델이 한 번 다시 시도한다.
-두 시도 모두 편집 적용이나 격리 검증에 실패하면 상태 댓글에 각 시도의 실패 단계를 기록한다.
-
-#### 후속 실행이 시작되지 않았을 때
-
-Actions 실행이 없거나 작업 0개로 `startup_failure`가 기록되면 그 실행을 다시 돌리기 전에 GitHub에서 실제 상태를 확인한다.
-실패한 실행 수와 영향을 받은 PR 수를 따로 센다. 같은 PR의 여러 실행이나 머지 없이 닫힌 PR을 누락 건수에 합산하지 않는다.
-
-1. PR이 이 저장소의 `main`에 머지됐는지와 머지 SHA를 확인한다. 연결 이슈의 실제 종료 상태, 후속 이슈의 **Blocked by** 관계, 각 이슈의 구조화된 자동 개발 상태를 대조한다.
-2. 워크플로의 트리거를 고칠 때는 이벤트를 받는 워크플로 정의와 체크아웃할 코드의 출처를 각각 확인한다. 쓰기 권한이 있는 작업은 보호된 브랜치의 검증된 코드에서 실행한다. 같은 저장소 PR과 포크 PR의 이벤트·권한 경계도 확인한다.
-3. 완료한 머지와 이슈 종료는 그대로 인정한다. 재개 조건을 충족한 열린 이슈가 있으면 기존 번호로 누락된 단계만 재개한다. 수동으로 완료된 작업에 교차 리뷰나 필수 CI 검증을 소급 기록하지 않는다.
-
-#### 브랜치 전환 이력과 복구
-
-[#280](https://github.com/han41858/commit-trail/issues/280)에서 GitHub 기본 브랜치와 자동 개발 기준을 `main`으로
-통일했다. 과거 `dev`에 머지된 선행 PR은 같은 저장소의 머지 커밋이 `main` 이력에 포함된 경우에만 인정한다.
-
-자동화 설정을 복구할 때는 새 실행을 동결한 뒤 보호된 `main`에 복구 PR을 반영하고, 필요한 Environment와 Ruleset
-설정을 함께 확인한다. 운영 배포 복구에는 이전 정상 Vercel 배포 또는 검증한 revert PR을 사용한다.
-
-#### 공통 엔진으로 전환하는 조건
-
-##### 운영 설정
-
-- 활성 `main` Ruleset은 GitHub Actions의 **테스트 및 빌드** 검사와 최신 기준 반영을 요구한다. 저장소에서 squash 머지를 허용하고, `main`은 Ruleset으로 squash만 허용한다.
-- `ai-development` Environment는 기본 브랜치 `main`만 허용한다. 외부 공통 Action의 전체 SHA 실행을 Actions 정책에서 허용하는지 확인한다.
-- 저장소 라벨은 `ai:develop`, `ai:develop:claude`, `ai:sequential`, `preview`, `ai:manual-merge`, `ai:stop`이다. 이전 엔진은 `ai:develop:codex`도 인식하지만 현재 저장소에 이 라벨 정의는 없다.
-- 기존 모델 실행에 사용하는 `AI_CODEX_MODEL`, `AI_CLAUDE_MODEL`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`의 설정 범위와 접근 권한을 전환 전에 확인한다.
-- v2는 `ai-development` Environment의 `AI_STATE_KEY`와 단일 `AI_GITHUB_TOKEN`을 사용한다. 개발과 완료 Job이 같은 PAT를 받으며, PAT 권한은 Commit Trail의 Contents와 Pull requests 읽기·쓰기로 한정한다. 필수 검사 또는 보호 규칙 우회 권한을 부여하지 않는다.
-
-[ai-dev-workflows 도입 지침](https://github.com/han41858/ai-dev-workflows/blob/455685356c1b764e4b35feebe8ce1eebd7fbbd8300768bc7aa116ead549b3816/docs/adoption.md)을 기준으로 전환 가능 여부를 판단한다.
-공통 엔진은 보호된 기본 브랜치, 격리 검사, 공급자 교차 리뷰와 HEAD별 필수 CI를 지원한다. Commit Trail에서는
-다음 계약까지 함께 검증해야 실행 진입점을 교체할 수 있다.
-
-- `preview` 이슈의 Vercel 프리뷰와 현재 PR HEAD를 대조하고, 사람이 확인한 전체 SHA에서만 머지를 재개한다.
-  새 HEAD는 새 확인을 요구한다.
-- 기존 엔진의 개발·머지 승인 및 순차 처리 정책을 대조한다. 공통 엔진의 별도 `ai:merge` 승인이나
-  저장소별 개발 역할을 적용하려면 운영 정책 변경을 먼저 결정한다.
-- 기존 댓글의 내부 상태, 작업 브랜치, PR, 예약과 누적 예산을 인계할 수 있는지 확인한다. 공통 관측용
-  `common` 객체는 엔진 인계 기록으로 사용하지 않는다. 인계가 불가능한 작업은 기존 엔진에서 완료하거나 사람이 인수한다.
-- 공통 엔진의 프로젝트별 검사 이미지와 잠금 파일 일치, 보호 경로, Actions 자격 증명 및 배포 트리거를 검증한다.
-  실제 전환 전 신규 승인을 일시 중지하고 같은 라벨을 처리하는 실행 진입점이 하나인지 확인한다.
-- 복귀 시 기존 상태와 예약을 보존하고, 사용한 엔진 커밋과 검증한 설정으로 되돌린다. 구 엔진이 읽을 수 없는
-  새 엔진 기록은 담당자가 인수한다.
-
-##### Vercel 프리뷰
-
-Vercel Git Integration이 만드는 GitHub Deployment의 환경은 `Preview`다. 현재 PR HEAD와 SHA가 같고 최신 상태가 성공이어야 한다. Commit Trail은 Deployment와 상태의 Vercel 봇 ID를 확인하고 `commit-trail-<빌드 ID>-han41858.vercel.app` 형식으로 호스트를 제한한다. 실제 성공 배포 `8554208514`에서도 이 형식을 확인했다.
-
-기존 CI 성공 후 또는 수동 프리뷰 검증에서, PR의 `preview` 라벨로도 프리뷰 검사와 링크를 제공한다. 기존 엔진의 머지 대기는 연결 Issue의 `preview`와 전체 `preview_approved_head`를 기준으로 한다. 공통 엔진 v2에서는 Issue의 프리뷰 라벨 제거가 승인 이벤트이며, 현재 HEAD의 배포와 링크를 기록한 뒤 쓰기 권한자가 해제해야 한다. 새 HEAD나 새 배포에서는 이전 승인을 재사용할 수 없다. `ai:manual-merge`가 활성 상태이면 프리뷰 확인 후에도 자동 머지하지 않는다.
-
-공통 엔진 v2의 `preview.host`는 고정 호스트와 하위 도메인만 비교한다. 현재 프로젝트의 Vercel 호스트는 서로 다른 `vercel.app` 형제 호스트이므로, 한 배포의 호스트를 고정하면 다음 배포가 차단되고 `vercel.app` 전체를 허용하면 검증 범위가 넓어진다. 프로젝트 범위의 동적 호스트 및 신뢰된 배포 작성자를 검증할 수 있는 엔진 설정이 전환의 선행 조건이다.
-
-##### v2 적용과 복귀
-
-v2 후보 정책에서는 의존성, 잠금 파일, Vite·TypeScript 및 Vercel 설정 변경을 직접 작업으로 진행한다. 변경 허용 경로와 검사 이미지가 제한되므로 자동 개발 라벨을 붙이기 전에 완료 조건에 필요한 파일을 확인한다. 두 개발 라벨이 함께 있으면 v2에서는 Codex가 우선하며, 프리뷰 승인은 Issue 라벨 해제가 담당한다. 전환 PR에서 이 규칙을 AGENTS.md와 운영 문서에 함께 반영한다.
-
-공통 정책 기준은 ai-native `547c8ee603024f972183b7f7cae008816f001bbf`, 엔진 기준은 ai-dev-workflows `46c266ea2d6ab3bc1511c9e19bf09ddd3c46f2c8590befa7a80b7f3470ae26c5`다.
-
-1. 운영 설정 및 프리뷰 확인을 완료한다. 현재 Vercel Preview는 빌드마다 바뀌는 형제 호스트를 사용한다. 프로젝트 전용 고정 호스트의 실제 배포 증거를 확보하거나, 공통 엔진이 프로젝트별 동적 호스트와 신뢰된 작성자를 확인하도록 지원한 뒤 엔진 SHA를 다시 검증한다.
-2. `.github/ai-development/Dockerfile`을 저장소 루트를 컨텍스트로 빌드한다. 기본 브랜치의 **AI 검증 이미지 게시** 워크플로를 수동 실행해 GHCR에 게시한다. Job Summary의 digest를 기록하고 공통 엔진의 격리 러너가 자격 증명 없이 이미지를 내려받을 수 있는지 확인한다. 잠금 파일이 바뀌면 이미지를 다시 빌드한다. 운영 엔진의 오프라인 Docker에서 후보 포맷과 전체 검사를 확인한다.
-3. `node .github/ai-development/prepare-policy.mjs IMAGE@sha256:DIGEST VERIFIED_PREVIEW_HOST`로 정책을 생성하고 검토한다. `.github/ai-development.json`에 설치하고 일회성 생성기와 그 테스트를 제거해 이 JSON을 유일한 정책 원본으로 둔다. 고정한 공통 엔진의 설치기로 개발·대조·호환성 세 호출부를 한 번에 생성하고 `--check`로 검증한다. 기존 진입점은 별도 임시 스냅샷에 보관하고, 배포 및 CI 워크플로는 유지한다.
-4. 새 개발 승인을 일시 중지한다. 열린 작업 PR, 라벨·실행, 예약과 누적 예산을 확인한다. 기존 상태는 v2의 서명 기록과 호환되지 않으므로 기존 엔진이 끝내거나 담당자가 인수한다. 진행 기록은 보존한다. `ai:develop:codex`를 사용한 이슈는 자동 변환 없이 검토하고, 새 승인이 필요한 작업만 `ai:develop`으로 승인한다.
-5. 개발·대조·호환성 호출부를 활성화하는 커밋에서 이전 개발·CI 후속·중단 복구·의존성 워크플로의 진입점을 종료한다. 이전 호출부의 체크아웃이나 재실행이 새 정책을 시작하지 않는지 확인한다. 전환 전에는 두 엔진이 같은 이벤트를 처리하지 않도록 한다.
-6. 역할 우선순위, 중단, 선행 작업, 기준 갱신 후 CI, PR HEAD별 프리뷰 승인, 수동 머지 후 종료를 확인한다. 외부 배포와 실제 이슈 쓰기는 별도 운영 확인으로 기록한다. 이상이 있으면 신규 승인을 멈추고 전환 커밋을 되돌린다. 양쪽 엔진의 상태 기록과 키는 보존하고 이관되지 않은 작업은 담당자가 직접 확인한다.
+전환 중에는 새 작업에 이전 엔진의 실행을 재실행하지 않는다. 기존 실행 재실행은 당시 워크플로를 사용한다.
+v2의 운영 확인과 복귀 여부 판단을 마친 뒤, 이전 실행에만 쓰인 `AI_AUTOMATION_TOKEN`의 정리를 검토한다.
 
 #### AI 자동화 변경 검토
 

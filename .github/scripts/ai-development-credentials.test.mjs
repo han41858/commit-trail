@@ -218,7 +218,7 @@ test('AI jobs that use publishing or provider secrets bind the protected Environ
   let jobs = 0;
   for (const name of workflows) {
     const text = readFileSync(new URL(name, directory), 'utf8');
-    for (const role of ['pipeline', 'complete-ci']) {
+    for (const role of ['develop', 'complete']) {
       const job = text.match(
         new RegExp(`\\n  ${role}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:|$)`),
       );
