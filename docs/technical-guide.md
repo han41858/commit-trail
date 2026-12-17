@@ -50,9 +50,10 @@ npm run preview -- --port 4173
 `main`, 공개 도메인을 확인한다.
 
 PAT, 최근 저장소, 브랜치 선택, Split view 구성과 표시 옵션은 `commit-trail.*` localStorage 키를 사용한다.
-`commit-trail.view-options`는 `theme`, `autoRefresh`, `interval`을 저장한다. 이전 제품의 키는 읽거나
-이전하지 않으므로 사용자가 토큰을 다시 입력하고 저장소와 옵션을 설정한다. 도메인이 달라져도 localStorage,
-Service Worker와 PWA 설치가 분리된다. 링크·리디렉션·분석을 통해 토큰이나 설정을 이전하지 않는다.
+`commit-trail.view-options`는 표시 옵션을 필드별로 저장하며, 필드와 기본값은 `src/app/viewOptions.ts`가
+기준이다. 이전 제품의 키는 읽거나 이전하지 않으므로 사용자가 토큰을 다시 입력하고 저장소와 옵션을 설정한다.
+도메인이 달라져도 localStorage, Service Worker와 PWA 설치가 분리된다. 링크·리디렉션·분석을 통해 토큰이나
+설정을 이전하지 않는다.
 PWA 매니페스트의 표시 이름은 Commit Trail이며 `id`, `start_url`, `scope`는 모두 `/`이다.
 
 <a name="anonymous-web-analytics"></a>
