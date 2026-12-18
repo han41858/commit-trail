@@ -30,9 +30,9 @@ test('system language falls back to the single browser language or English', () 
   assert.equal(resolveLanguage('system'), 'en');
 });
 
-test('the rollout keeps Korean opt-in, and explicit choices override system preferences', () => {
+test('Korean is available by default and explicit choices override system preferences', () => {
   const preferences = { languages: ['ko-KR', 'en-US'] };
-  assert.equal(resolveLanguage('system', { language: 'ko-KR' }), 'en');
+  assert.equal(resolveLanguage('system', preferences), 'ko');
   assert.equal(resolveLanguage('en', preferences, both), 'en');
   assert.equal(resolveLanguage('ko', { languages: ['en-GB'] }), 'ko');
 });

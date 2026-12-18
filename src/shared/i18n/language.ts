@@ -7,8 +7,7 @@ export type Language = keyof typeof languageNames;
 export type LanguageChoice = 'system' | Language;
 
 const DEFAULT_LANGUAGE: Language = 'en';
-// Enable Korean system selection here once the rest of the UI is translated.
-export const SYSTEM_LANGUAGES: readonly Language[] = ['en'];
+export const SYSTEM_LANGUAGES: readonly Language[] = ['en', 'ko'];
 
 type LanguagePreferences = {
   languages?: readonly string[];

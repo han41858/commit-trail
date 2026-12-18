@@ -28,8 +28,17 @@ import {
   type HistoryFrontier,
 } from '../shared/model';
 import type { BranchSelections } from './BranchSelections';
-import type { Message } from '../shared/i18n/messages';
+import { formatMessage, type Message } from '../shared/i18n/messages';
 import { branchName } from './branchName';
+
+class HistoryError extends Error {
+  constructor(readonly detail: Message) {
+    super(formatMessage('en', detail));
+  }
+}
+
+const historyErrorDetail = (error: unknown) =>
+  error instanceof HistoryError ? error.detail : githubErrorDetail(error);
 
 type Meta = {
   default_branch: string;
@@ -232,7 +241,7 @@ export class History {
         )
           this.publish({
             error: (error as Error).message,
-            errorMessage: githubErrorDetail(error),
+            errorMessage: historyErrorDetail(error),
             retryAt,
           });
       }
@@ -354,9 +363,7 @@ export class History {
     let result = first;
     if (this.snapshot.reverse) {
       if (first.next && !first.lastPage)
-        throw new Error(
-          'GitHub did not provide the oldest history page. Please retry.',
-        );
+        throw new HistoryError({ key: 'branch.oldestPageUnavailable' });
       const last = first.lastPage || 1;
       if (last > 1) {
         result = await this.fetchCommits(this.historyHead, last, signal);
@@ -447,16 +454,14 @@ export class History {
         );
         this.current(signal);
         if (!Array.isArray(result.data))
-          throw new Error('Recent branch activity is unavailable.');
+          throw new HistoryError({ key: 'branch.activityUnavailable' });
         if (
           result.next &&
           (!result.nextCursor ||
             result.nextCursor === this.activityCursor ||
             this.activityRequested.has(result.nextCursor))
         )
-          throw new Error(
-            'GitHub branch activity pagination did not advance. Please retry.',
-          );
+          throw new HistoryError({ key: 'branch.activityPagination' });
         this.activityRequested.add(this.activityCursor ?? '');
         this.activityCursor = result.nextCursor;
         this.activityNext = result.next;
@@ -559,7 +564,7 @@ export class History {
       if (signal.aborted) return;
       this.publish({
         discoveryError: (error as Error).message,
-        discoveryErrorMessage: githubErrorDetail(error),
+        discoveryErrorMessage: historyErrorDetail(error),
         discoveryRetryAt:
           error instanceof GitHubError ? error.retryAt || null : null,
       });
@@ -611,7 +616,7 @@ export class History {
     this.current(signal);
     if (refreshVersion !== this.snapshot.refreshVersion) return;
     if (!Array.isArray(result.data))
-      throw new Error('Branch list returned invalid data.');
+      throw new HistoryError({ key: 'branch.invalidList' });
     this.refsPage++;
     this.refsNext = result.next;
     if (!result.next) this.catalogComplete = true;
@@ -736,7 +741,7 @@ export class History {
         );
         signal.throwIfAborted();
         if (!Array.isArray(result.data))
-          throw new Error('Branch refresh returned invalid data.');
+          throw new HistoryError({ key: 'branch.invalidRefresh' });
         for (const ref of result.data) scan.refs.set(ref.name, ref);
         scan.page++;
         if (!result.next) {
@@ -885,7 +890,7 @@ export class History {
       }
       const message = (error as Error).message,
         retryAt = error instanceof GitHubError ? error.retryAt : undefined;
-      const errorMessage = githubErrorDetail(error);
+      const errorMessage = historyErrorDetail(error);
       this.publish({
         refreshError: message,
         refreshErrorMessage: errorMessage,
@@ -953,7 +958,10 @@ export class History {
     try {
       repo = parseRepo(value);
     } catch (e) {
-      this.publish({ error: (e as Error).message });
+      this.publish({
+        error: (e as Error).message,
+        errorMessage: { key: 'monitor.invalidRepository' },
+      });
       return;
     }
     this.clear();
@@ -1038,7 +1046,7 @@ export class History {
       if (!controller.signal.aborted) {
         this.publish({
           error: (error as Error).message,
-          errorMessage: githubErrorDetail(error),
+          errorMessage: historyErrorDetail(error),
           retryAt: error instanceof GitHubError ? error.retryAt || null : null,
         });
         return this.generation;
@@ -1176,7 +1184,7 @@ export class History {
             error:
               e instanceof GitHubError && e.status === 403 && !e.retryAt
                 ? { key: 'branch.rankingPermission' }
-                : (githubErrorDetail(e) ?? {
+                : (historyErrorDetail(e) ?? {
                     key: 'branch.rankingError',
                     params: { detail: (e as Error).message },
                   }),
@@ -1225,7 +1233,7 @@ export class History {
         this.publish({
           branchSearch: {
             busy: false,
-            error: githubErrorDetail(e) ?? {
+            error: historyErrorDetail(e) ?? {
               key: 'branch.searchError',
               params: { detail: (e as Error).message },
             },
