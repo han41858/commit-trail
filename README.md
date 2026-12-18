@@ -72,7 +72,9 @@ Submit an owner to browse its repositories in A–Z order, then filter the loade
 
 Commit Trail remembers the last branch you choose for each repository in this browser. An explicit `branch` in a shared URL takes priority for that visit without changing your saved choice; otherwise it restores your choice, then falls back to `main`, `master`, or the repository default.
 
-Use **Options** to choose a theme and refresh interval; your choices are remembered in this browser. Install Commit Trail from your browser's app menu or add it to your home screen. The PWA caches the app shell; GitHub data still needs a connection.
+Use **Options** to choose a language, theme, and refresh interval. **System language** follows your browser's preferred supported language (English or Korean) and falls back to English. Choose **English** or **한국어** to set the language explicitly. The change applies immediately and is remembered by this browser. GitHub names and commit messages retain their original text.
+
+Install Commit Trail from your browser's app menu or add it to your home screen. The PWA caches the app shell; GitHub data still needs a connection.
 
 Shared links restore the view when opened or reloaded, with repositories arranged left to right in URL order:
 

@@ -2,12 +2,22 @@ import { useState, useSyncExternalStore, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { debug } from './debug';
 import { requestActivity } from '../github/requestActivity';
+import { useI18n } from '../i18n/I18nProvider';
+import { formatClockTime, formatNumber } from '../i18n/format';
 import './debug.css';
 
-const ms = (value: number) => `${value.toFixed(2)} ms`;
-const date = (value: number | null) =>
-  value === null ? 'unknown' : new Date(value).toLocaleTimeString();
 function Panel() {
+  const { language, t } = useI18n();
+  const number = (value: number) => formatNumber(language, value);
+  const optionalNumber = (value: number | null) =>
+    value === null ? t('debug.unknown') : number(value);
+  const ms = (value: number) =>
+    t('debug.milliseconds', {
+      value: formatNumber(language, value, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    });
   const data = useSyncExternalStore(debug.subscribe, debug.getSnapshot);
   const active = useSyncExternalStore(
     requestActivity.subscribe,
@@ -18,13 +28,15 @@ function Panel() {
     requestActivity.getQueuedSnapshot,
   );
   const [dock, setDock] = useState('bottom-right'),
-    [copied, setCopied] = useState('');
+    [copied, setCopied] = useState<'debug.copied' | 'debug.copyFailed' | null>(
+      null,
+    );
   async function copy() {
     try {
       await navigator.clipboard.writeText(debug.diagnostics());
-      setCopied('Copied');
+      setCopied('debug.copied');
     } catch {
-      setCopied('Clipboard unavailable; use Console');
+      setCopied('debug.copyFailed');
     }
   }
   const completed = Object.values(data.api.statuses).reduce(
@@ -40,7 +52,7 @@ function Panel() {
       className={`debug-panel debug-${dock}`}
       data-debug-ui
       role="dialog"
-      aria-label="Developer diagnostics"
+      aria-label={t('debug.title')}
       aria-modal="false"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -50,9 +62,9 @@ function Panel() {
       }}
     >
       <header>
-        <strong>Developer diagnostics</strong>
+        <strong>{t('debug.title')}</strong>
         <button
-          aria-label="Close diagnostics"
+          aria-label={t('debug.close')}
           onClick={() => debug.setMode('button')}
         >
           ×
@@ -60,116 +72,163 @@ function Panel() {
       </header>
       <div className="debug-body">
         <label className="debug-dock">
-          {'Position '}
+          {t('debug.position')}{' '}
           <select
-            aria-label="Diagnostics position"
+            aria-label={t('debug.position')}
             value={dock}
             onChange={(event) => setDock(event.target.value)}
           >
-            <option value="bottom-right">Bottom right</option>
-            <option value="top-right">Top right</option>
-            <option value="bottom-left">Bottom left</option>
-            <option value="top-left">Top left</option>
+            <option value="bottom-right">{t('debug.bottomRight')}</option>
+            <option value="top-right">{t('debug.topRight')}</option>
+            <option value="bottom-left">{t('debug.bottomLeft')}</option>
+            <option value="top-left">{t('debug.topLeft')}</option>
           </select>
         </label>
-        <h3>GitHub API</h3>
+        <h3>{t('debug.api')}</h3>
         <p>
-          HTTP {api.requests} · active {active} · queued {queued}
+          {t('debug.httpRequests', {
+            requests: number(api.requests),
+            active: number(active),
+            queued: number(queued),
+          })}
         </p>
         <p>
-          Conditional {api.conditional} · 304 {api.notModified}
+          {t('debug.conditional', {
+            conditional: number(api.conditional),
+            notModified: number(api.notModified),
+          })}
           <br />
-          Memory hits {api.memoryHits} · shared requests {api.shared}
+          {t('debug.cache', {
+            hits: number(api.memoryHits),
+            shared: number(api.shared),
+          })}
           <br />
-          Failed {api.failed} · cancelled {api.cancelled} · queue cancelled{' '}
-          {api.queuedCancelled}
+          {t('debug.failures', {
+            failed: number(api.failed),
+            cancelled: number(api.cancelled),
+            queued: number(api.queuedCancelled),
+          })}
           <br />
-          Overlapping identical requests {api.duplicates}
+          {t('debug.overlap', { count: number(api.duplicates) })}
         </p>
         <p>
-          HTTP time: avg {ms(completed ? api.totalMs / completed : 0)} · max{' '}
-          {ms(api.maxMs)}
+          {t('debug.httpTime', {
+            average: ms(completed ? api.totalMs / completed : 0),
+            max: ms(api.maxMs),
+          })}
         </p>
         <table>
-          <caption>Requests by API type</caption>
+          <caption>{t('debug.apiTypes')}</caption>
           <tbody>
             {Object.entries(api.types).map(([kind, count]) => (
               <tr key={kind}>
                 <th scope="row">{kind}</th>
-                <td>{count}</td>
+                <td>{number(count)}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <p>
-          {'HTTP status: '}
+          {t('debug.httpStatus')}{' '}
           {Object.entries(api.statuses)
-            .map(([status, count]) => `${status}: ${count}`)
+            .map(([status, count]) => `${status}: ${number(count)}`)
             .join(' · ') || '—'}
         </p>
-        <h3>Rate limit headers</h3>
+        <h3>{t('debug.rateHeaders')}</h3>
         {data.rates.length ? (
           data.rates.map((rate) => (
             <p key={rate.resource}>
-              {rate.resource}: remaining {rate.remaining ?? 'unknown'} /{' '}
-              {rate.limit ?? 'unknown'} · used {rate.used ?? 'unknown'}
+              {t('debug.rate', {
+                resource: rate.resource,
+                remaining: optionalNumber(rate.remaining),
+                limit: optionalNumber(rate.limit),
+                used: optionalNumber(rate.used),
+              })}
               <br />
-              Reset {date(rate.resetAt)} · observed used Δ{' '}
-              {rate.observedUsedDelta ?? 'unknown'}
+              {t('debug.rateReset', {
+                time:
+                  rate.resetAt === null
+                    ? t('debug.unknown')
+                    : formatClockTime(language, rate.resetAt),
+                delta: optionalNumber(rate.observedUsedDelta),
+              })}
             </p>
           ))
         ) : (
-          <p>No exposed headers observed.</p>
+          <p>{t('debug.noHeaders')}</p>
         )}
-        <small>
-          HTTP requests and quota use differ. Header deltas may include traffic
-          from other clients. Overlap is a duplicate candidate, not proof of
-          waste.
-        </small>
-        <h3>Graph</h3>
+        <small>{t('debug.rateNote')}</small>
+        <h3>{t('debug.graph')}</h3>
         <p>
-          Loaded {graph.loaded} · visible {graph.visible} · drawn {graph.drawn}
+          {t('debug.graphCommits', {
+            loaded: number(graph.loaded),
+            visible: number(graph.visible),
+            drawn: number(graph.drawn),
+          })}
           <br />
-          Branches {graph.branches} · lanes {graph.lanes}
+          {t('debug.graphLanes', {
+            branches: number(graph.branches),
+            lanes: number(graph.lanes),
+          })}
           <br />
-          DAG {lastLayout ? ms(lastLayout.ms) : '—'} · {data.layoutCount}{' '}
-          calculations
+          {t('debug.dag', {
+            time: lastLayout ? ms(lastLayout.ms) : '—',
+            count: number(data.layoutCount),
+          })}
           <br />
-          Canvas {lastRender ? ms(lastRender.ms) : '—'} · {data.renderCount}{' '}
-          draws
+          {t('debug.canvas', {
+            time: lastRender ? ms(lastRender.ms) : '—',
+            count: number(data.renderCount),
+          })}
         </p>
-        <h3>Refreshes · last 20</h3>
+        <h3>{t('debug.refreshes')}</h3>
         {[...data.cycles].reverse().map((cycle) => (
           <details key={cycle.id}>
             <summary>
-              {cycle.id} · {cycle.kind} · {ms(cycle.durationMs)} · HTTP{' '}
-              {cycle.requests}
+              {t('debug.cycle', {
+                id: cycle.id,
+                kind: cycle.kind,
+                time: ms(cycle.durationMs),
+                requests: number(cycle.requests),
+              })}
             </summary>
             <p>
-              {cycle.outcome} · 304 {cycle.notModified} · cache{' '}
-              {cycle.memoryHits}
-              {' · shared '}
-              {cycle.shared}
+              {t('debug.cycleCache', {
+                outcome: cycle.outcome,
+                notModified: number(cycle.notModified),
+                hits: number(cycle.memoryHits),
+                shared: number(cycle.shared),
+              })}
               <br />
-              Commits +{cycle.commitsAdded} ~{cycle.commitsChanged} −
-              {cycle.commitsRemoved}
+              {t('debug.cycleCommits', {
+                added: number(cycle.commitsAdded),
+                changed: number(cycle.commitsChanged),
+                removed: number(cycle.commitsRemoved),
+              })}
               <br />
-              Branches +{cycle.branchesAdded} ~{cycle.branchesChanged} −
-              {cycle.branchesRemoved}
+              {t('debug.cycleBranches', {
+                added: number(cycle.branchesAdded),
+                changed: number(cycle.branchesChanged),
+                removed: number(cycle.branchesRemoved),
+              })}
               <br />
-              Tags {cycle.tagsChanged} · releases {cycle.releasesChanged}
-              {' · Actions '}
-              {cycle.actionsChanged}
+              {t('debug.cycleMetadata', {
+                tags: number(cycle.tagsChanged),
+                releases: number(cycle.releasesChanged),
+                actions: number(cycle.actionsChanged),
+              })}
               <br />
-              DAG {cycle.layouts} / {ms(cycle.layoutMs)} · Canvas{' '}
-              {cycle.renders}
-              {' / '}
-              {ms(cycle.renderMs)}
+              {t('debug.cycleRendering', {
+                layouts: number(cycle.layouts),
+                layoutTime: ms(cycle.layoutMs),
+                renders: number(cycle.renders),
+                renderTime: ms(cycle.renderMs),
+              })}
             </p>
           </details>
         ))}
         <details>
-          <summary>Recent HTTP / DAG / Canvas samples (20 each)</summary>
+          <summary>{t('debug.samples')}</summary>
           <pre>
             {JSON.stringify(
               { http: data.requests, dag: data.layouts, canvas: data.renders },
@@ -178,17 +237,16 @@ function Panel() {
             )}
           </pre>
         </details>
-        <small>
-          Local memory only. Detailed numeric summaries are also in DevTools
-          Console.
-        </small>
+        <small>{t('debug.memoryNote')}</small>
       </div>
       <div className="debug-tools">
-        <button onClick={() => void copy()}>Copy diagnostics</button>
-        <button onClick={debug.print}>Console</button>
-        <button onClick={debug.reset}>Reset</button>
-        <button onClick={() => debug.setMode('off')}>Disable debug</button>
-        <span role="status">{copied}</span>
+        <button onClick={() => void copy()}>{t('debug.copy')}</button>
+        <button onClick={debug.print}>{t('debug.console')}</button>
+        <button onClick={debug.reset}>{t('debug.reset')}</button>
+        <button onClick={() => debug.setMode('off')}>
+          {t('debug.disable')}
+        </button>
+        <span role="status">{copied ? t(copied) : ''}</span>
       </div>
     </section>
   );
@@ -201,6 +259,7 @@ export default function DebugUI({
   mode: 'button' | 'panel';
   panelHost: RefObject<HTMLElement | null>;
 }) {
+  const { t } = useI18n();
   // Movable diagnostics are not bottom notices; retain the app's theme in the portal.
   if (mode === 'panel')
     return panelHost.current
@@ -210,13 +269,13 @@ export default function DebugUI({
     <button
       className="debug-entry"
       data-debug-ui
-      aria-label="Open developer diagnostics"
+      aria-label={t('debug.open')}
       onKeyDown={(event) => {
         if (event.key === 'Escape') event.stopPropagation();
       }}
       onClick={() => debug.setMode('panel')}
     >
-      Debug
+      {t('debug.entry')}
     </button>
   );
 }

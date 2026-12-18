@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { useI18n } from '../i18n/I18nProvider';
 import { debug } from './debug';
 
 const DebugUI = lazy(() => import('./DebugPanel'));
@@ -29,18 +30,23 @@ class DebugLoadBoundary extends Component<
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return (
-      <div className="debug-load-error" data-debug-ui role="alert">
-        Debug panel failed to load.
-        <button type="button" onClick={() => location.reload()}>
-          Reload
-        </button>
-        <button type="button" onClick={() => debug.setMode('off')}>
-          Close
-        </button>
-      </div>
-    );
+    return <DebugLoadError />;
   }
+}
+
+function DebugLoadError() {
+  const { t } = useI18n();
+  return (
+    <div className="debug-load-error" data-debug-ui role="alert">
+      {t('debug.loadError')}
+      <button type="button" onClick={() => location.reload()}>
+        {t('debug.reload')}
+      </button>
+      <button type="button" onClick={() => debug.setMode('off')}>
+        {t('debug.dismiss')}
+      </button>
+    </div>
+  );
 }
 
 // Stays in the main bundle: only the activation shortcut and mode wiring. The UI loads when debug mode turns on.
