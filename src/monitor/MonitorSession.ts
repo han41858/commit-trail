@@ -85,6 +85,13 @@ export class MonitorSession {
     for (const listener of this.listeners) listener();
   }
   canRequest = () => this.state.retryAt <= Date.now();
+  private rateLimited(): RefreshResult {
+    return {
+      errorMessage: { key: 'monitor.refreshRateLimited' },
+      retryAt: this.state.retryAt,
+      completion: null,
+    };
+  }
   authenticationChanged = (previous: string, next: string) => {
     if (previous !== next) {
       this.authentication++;
@@ -251,7 +258,9 @@ export class MonitorSession {
       .then<RefreshResult>(() =>
         this.state.active && this.state.entries.includes(entry) ? work() : {},
       )
-      .catch((): RefreshResult => ({ error: 'Repository update failed.' }))
+      .catch((): RefreshResult => ({
+        errorMessage: { key: 'monitor.updateFailed' },
+      }))
       .then((result) => {
         if (
           this.tasks.get(entry) === task &&
@@ -452,12 +461,7 @@ export class MonitorSession {
   };
   refreshPrimary = (kind: 'manual' | 'auto'): Promise<RefreshResult> => {
     if (this.primaryPending) return this.primaryPending;
-    if (!this.canRequest())
-      return Promise.resolve({
-        error: 'GitHub API rate limit reached. Waiting to retry.',
-        retryAt: this.state.retryAt,
-        completion: null,
-      });
+    if (!this.canRequest()) return Promise.resolve(this.rateLimited());
     // This refresh reads everything a pending recheck would have read.
     this.moved.delete(this.history);
     const authentication = this.authentication,
@@ -510,12 +514,7 @@ export class MonitorSession {
   // Only this dispatch's newly started tasks determine its completion timestamp.
   refreshAll = (kind: 'manual' | 'auto'): Promise<RefreshResult> => {
     this.observe();
-    if (!this.canRequest())
-      return Promise.resolve({
-        error: 'GitHub API rate limit reached. Waiting to retry.',
-        retryAt: this.state.retryAt,
-        completion: null,
-      });
+    if (!this.canRequest()) return Promise.resolve(this.rateLimited());
     if (this.state.retryAt) this.publish({ retryAt: 0 });
     const entries = this.state.entries,
       started: Promise<RefreshResult>[] = [],

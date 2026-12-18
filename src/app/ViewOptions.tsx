@@ -9,6 +9,36 @@ import {
 
 const BUILD_TIME = import.meta.env.DEV ? null : __BUILD_TIME__;
 
+export function LanguageSelect({
+  choice,
+  onChange,
+}: {
+  choice: LanguageChoice;
+  onChange: (choice: LanguageChoice) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <label>
+      {t('options.language')}
+      <select
+        aria-label={t('options.language')}
+        value={choice}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (isLanguageChoice(value)) onChange(value);
+        }}
+      >
+        <option value="system">{t('options.systemLanguage')}</option>
+        {Object.entries(languageNames).map(([code, name]) => (
+          <option key={code} value={code} lang={code}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function ViewOptions({
   panelRef,
   theme,
@@ -52,24 +82,7 @@ export function ViewOptions({
       id="options-menu"
       aria-label={t('options.label')}
     >
-      <label>
-        {t('options.language')}
-        <select
-          aria-label={t('options.language')}
-          value={languageChoice}
-          onChange={(e) => {
-            const choice = e.target.value;
-            if (isLanguageChoice(choice)) onLanguageChange(choice);
-          }}
-        >
-          <option value="system">{t('options.systemLanguage')}</option>
-          {Object.entries(languageNames).map(([code, name]) => (
-            <option key={code} value={code} lang={code}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <LanguageSelect choice={languageChoice} onChange={onLanguageChange} />
       <label>
         {t('options.theme')}
         <select

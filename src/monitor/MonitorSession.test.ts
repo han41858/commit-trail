@@ -4,6 +4,7 @@ import { MonitorSession } from './MonitorSession';
 import { History } from '../repository/history';
 import { CommitInfoStore } from '../repository/CommitInfoStore';
 import { RefreshLoop, type RefreshClock } from '../shared/refresh/RefreshLoop';
+import { formatMessage } from '../shared/i18n/messages';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 async function until(check: () => boolean) {
@@ -496,6 +497,25 @@ test('one repository rate limit pauses all 32 repositories until the shared dead
     assert.ok(result.retryAt! > Date.now());
     assert.equal(paths.length, before);
     const limited = group.getSnapshot();
+    const time = completionClock(Date.now());
+    const loop = new RefreshLoop(group.refreshAll, () => true, time.clock);
+    loop.configure('monitor', false, 60000);
+    await loop.refresh();
+    const refresh = loop.getSnapshot();
+    assert.deepEqual(refresh.error, { key: 'monitor.refreshRateLimited' });
+    assert.equal(refresh.nextAt, limited.retryAt);
+    assert.equal(
+      formatMessage('en', refresh.error!),
+      'Refresh failed: GitHub API rate limit reached. Waiting to retry.',
+    );
+    assert.equal(
+      formatMessage('ko', refresh.error!),
+      '갱신 실패: GitHub API 요청 한도에 도달했습니다. 재시도 대기 중입니다.',
+    );
+    assert.equal(loop.getSnapshot(), refresh);
+    assert.equal(group.getSnapshot(), limited);
+    assert.equal(paths.length, before);
+    loop.stop();
     assert.equal(
       group.reorder(limited.entries.map((entry) => entry.repository).reverse()),
       true,

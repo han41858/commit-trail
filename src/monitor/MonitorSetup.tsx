@@ -21,6 +21,11 @@ import type { OwnerRepositories } from '../repository/OwnerRepositories';
 import { OwnerRepositoryPicker } from '../repository/OwnerRepositoryPicker';
 import { useOwnerRepositoryPicker } from '../repository/useOwnerRepositoryPicker';
 import { monitorSetupDropIndex } from './monitorSetupReorder';
+import { LanguageSelect } from '../app/ViewOptions';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatNumber } from '../shared/i18n/format';
+import type { LanguageChoice } from '../shared/i18n/language';
+import { formatMessage, type Message } from '../shared/i18n/messages';
 
 const reducedMotion = '(prefers-reduced-motion: reduce)';
 
@@ -61,6 +66,8 @@ export function MonitorSetup({
   initial,
   branches,
   editing = false,
+  languageChoice,
+  onLanguageChange,
   onStart,
   onClose,
 }: {
@@ -71,9 +78,13 @@ export function MonitorSetup({
   initial?: readonly string[];
   branches?: ReadonlyMap<string, string>;
   editing?: boolean;
+  languageChoice: LanguageChoice;
+  onLanguageChange: (choice: LanguageChoice) => void;
   onStart: (repositories: string[]) => void;
   onClose: () => void;
 }) {
+  const { language, t } = useI18n();
+  const limit = formatNumber(language, MONITOR_LIMIT);
   const visits = useSyncExternalStore(recent.subscribe, recent.getSnapshot);
   const [selected, setSelected] = useState(() => {
     const names = initial ?? saved.getSnapshot();
@@ -83,13 +94,13 @@ export function MonitorSetup({
     );
   });
   const [input, setInput] = useState(''),
-    [error, setError] = useState('');
+    [error, setError] = useState<Message | null>(null);
   const [copyStatus, setCopyStatus] = useState<
     'idle' | 'copying' | 'copied' | 'failed'
   >('idle');
   const copySequence = useRef(0);
   const [dragging, setDragging] = useState(''),
-    [orderStatus, setOrderStatus] = useState('');
+    [orderStatus, setOrderStatus] = useState<Message | null>(null);
   const dialog = useRef<HTMLElement>(null),
     addArea = useRef<HTMLDivElement>(null),
     scrollArea = useRef<HTMLDivElement>(null),
@@ -176,24 +187,24 @@ export function MonitorSetup({
       normalizeMonitorRepositories([...names, ...repositories]),
     );
     setInput('');
-    setError('');
+    setError(null);
     resetCopy();
-    setOrderStatus('');
+    setOrderStatus(null);
   }
   function add(value: string) {
     let repository: string;
     try {
       repository = monitorRepository(value);
     } catch {
-      setError('Enter a GitHub URL or owner/repo.');
+      setError({ key: 'monitor.invalidRepository' });
       return;
     }
     if (selected.includes(repository)) {
-      setError('Repository already selected.');
+      setError({ key: 'monitor.alreadySelected' });
       return;
     }
     if (selected.length >= MONITOR_LIMIT) {
-      setError(`Select up to ${MONITOR_LIMIT} repositories.`);
+      setError({ key: 'monitor.selectionLimit', params: { count: limit } });
       return;
     }
     addRepositories([repository]);
@@ -304,7 +315,7 @@ export function MonitorSetup({
     ghost.style.height = `${rect.height}px`;
     positionPreview(current);
     setDragging(repository);
-    setOrderStatus('');
+    setOrderStatus(null);
     element.setPointerCapture(current.pointerId);
     current.frame = window.requestAnimationFrame((time) =>
       scrollDrag(current, time, time),
@@ -318,9 +329,14 @@ export function MonitorSetup({
     setDragging('');
     if (list.current?.hasPointerCapture(current.pointerId))
       list.current.releasePointerCapture(current.pointerId);
-    setOrderStatus(
-      `${current.repository} moved to position ${current.index + 1} of ${selected.length}.`,
-    );
+    setOrderStatus({
+      key: 'monitor.moved',
+      params: {
+        repository: current.repository,
+        position: current.index + 1,
+        total: selected.length,
+      },
+    });
   }
   return (
     <PopupBackdrop
@@ -342,7 +358,7 @@ export function MonitorSetup({
           }
           if (event.key === 'Tab') {
             const controls = dialog.current?.querySelectorAll<HTMLElement>(
-              'button:not(:disabled),input:not(:disabled)',
+              'button:not(:disabled),input:not(:disabled),select:not(:disabled)',
             );
             if (!controls?.length) return;
             const first = controls[0],
@@ -363,13 +379,14 @@ export function MonitorSetup({
       >
         <button
           className="close"
-          aria-label="Close monitor setup"
+          aria-label={t('monitor.closeSetup')}
+          title={t('monitor.closeSetup')}
           onClick={onClose}
         >
           ×
         </button>
         <h2 id="monitor-setup-title">
-          {editing ? 'Manage repositories' : 'Split view'}
+          {t(editing ? 'monitor.manage' : 'app.splitView')}
         </h2>
         <div
           className="monitor-setup-body"
@@ -380,14 +397,19 @@ export function MonitorSetup({
               updateDragTarget(drag.current);
           }}
         >
-          <p>
-            Watch up to {MONITOR_LIMIT} repositories side by side. Landscape
-            works best.
-          </p>
+          <p>{t('monitor.setupIntro', { count: limit })}</p>
+          {editing && (
+            <div className="monitor-language">
+              <LanguageSelect
+                choice={languageChoice}
+                onChange={onLanguageChange}
+              />
+            </div>
+          )}
           <ol
             className="monitor-selected"
             ref={list}
-            aria-label="Selected repositories"
+            aria-label={t('monitor.selectedRepositories')}
             onPointerMove={(event) => {
               const current = drag.current;
               if (!current || current.pointerId !== event.pointerId) return;
@@ -409,11 +431,11 @@ export function MonitorSetup({
                 <button
                   type="button"
                   className="monitor-drag"
-                  aria-label={`Reorder ${repository}`}
-                  aria-description="Drag or use Up/Down to reorder"
+                  aria-label={t('monitor.reorder', { repository })}
+                  aria-description={t('monitor.setupReorderHelp')}
                   aria-pressed={dragging === repository}
                   disabled={selected.length < 2}
-                  title="Drag or use Up/Down to reorder"
+                  title={t('monitor.setupReorderHelp')}
                   onPointerDown={(event) => startDrag(event, repository, index)}
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')
@@ -428,9 +450,14 @@ export function MonitorSetup({
                       ),
                     );
                     move(repository, target);
-                    setOrderStatus(
-                      `${repository} moved to position ${target + 1} of ${selected.length}.`,
-                    );
+                    setOrderStatus({
+                      key: 'monitor.moved',
+                      params: {
+                        repository,
+                        position: target + 1,
+                        total: selected.length,
+                      },
+                    });
                   }}
                 >
                   <MonitorSetupGrip />
@@ -440,14 +467,15 @@ export function MonitorSetup({
                 </span>
                 <button
                   type="button"
-                  aria-label={`Remove ${repository} from monitor`}
+                  aria-label={t('monitor.removeRepository', { repository })}
+                  title={t('monitor.removeRepository', { repository })}
                   onClick={() => {
                     setSelected((names) =>
                       names.filter((name) => name !== repository),
                     );
-                    setError('');
+                    setError(null);
                     resetCopy();
-                    setOrderStatus('');
+                    setOrderStatus(null);
                   }}
                 >
                   ×
@@ -460,14 +488,14 @@ export function MonitorSetup({
             role="status"
             aria-live="polite"
           >
-            {orderStatus}
+            {orderStatus && formatMessage(language, orderStatus)}
           </div>
           <div ref={addArea} className="monitor-owner-input">
             <form
               className="monitor-add"
               onSubmit={(event) => {
                 event.preventDefault();
-                setError('');
+                setError(null);
                 if (ownerPicker.submit(input)) return;
                 ownerPicker.close();
                 add(input);
@@ -476,8 +504,8 @@ export function MonitorSetup({
             >
               <input
                 ref={field}
-                aria-label="Repository to monitor"
-                placeholder="owner or owner/repo"
+                aria-label={t('monitor.repositoryInput')}
+                placeholder={t('monitor.repositoryPlaceholder')}
                 autoComplete="off"
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -486,11 +514,11 @@ export function MonitorSetup({
                 onKeyDown={ownerPicker.keyDown}
                 onChange={(event) => {
                   setInput(lowercaseField(event.currentTarget));
-                  setError('');
+                  setError(null);
                 }}
               />
               <button type="submit" disabled={selected.length >= MONITOR_LIMIT}>
-                Add
+                {t('monitor.add')}
               </button>
             </form>
             {ownerPicker.showing && (
@@ -514,19 +542,21 @@ export function MonitorSetup({
           </div>
           {error && (
             <p className="monitor-setup-error" role="alert">
-              {error}
+              {formatMessage(language, error)}
             </p>
           )}
           {available.length > 0 && (
             <>
-              <h3>Recent repositories</h3>
+              <h3>{t('monitor.recentRepositories')}</h3>
               <div className="monitor-recent">
                 {available.map((entry) => (
                   <button
                     type="button"
                     key={entry.repository}
                     title={entry.repository}
-                    aria-label={`Add ${entry.repository} to monitor`}
+                    aria-label={t('monitor.addRepository', {
+                      repository: entry.repository,
+                    })}
                     onClick={() => add(entry.repository)}
                   >
                     <span>{entry.repository}</span>
@@ -535,42 +565,38 @@ export function MonitorSetup({
               </div>
             </>
           )}
-          <p className="monitor-share-note">
-            Shared links include repository and branch names, including private
-            ones. Share with care.
-          </p>
+          <p className="monitor-share-note">{t('monitor.shareNote')}</p>
           <div className="monitor-copy-status" role="status" aria-live="polite">
-            {
-              {
-                idle: '',
-                copying: '',
-                copied: 'Link copied.',
-                failed: 'Could not copy link.',
-              }[copyStatus]
-            }
+            {copyStatus === 'copied'
+              ? t('monitor.linkCopied')
+              : copyStatus === 'failed'
+                ? t('monitor.linkCopyFailed')
+                : null}
           </div>
         </div>
         <div className="monitor-setup-actions">
           <small>
-            {selected.length} / {MONITOR_LIMIT}
+            {t('monitor.selectionCount', {
+              count: formatNumber(language, selected.length),
+              total: limit,
+            })}
           </small>
           <button
             type="button"
             className="monitor-copy"
             data-state={copyStatus}
-            aria-label="Copy link"
+            aria-label={t('monitor.copyLink')}
             aria-busy={copyStatus === 'copying'}
             disabled={!selected.length || copyStatus === 'copying'}
             onClick={() => void copyLink()}
           >
-            {
-              {
-                idle: 'Copy link',
-                copying: 'Copy link',
-                copied: 'Copied!',
-                failed: 'Copy failed',
-              }[copyStatus]
-            }
+            {t(
+              copyStatus === 'copied'
+                ? 'monitor.copied'
+                : copyStatus === 'failed'
+                  ? 'monitor.copyFailed'
+                  : 'monitor.copyLink',
+            )}
           </button>
           <button
             type="button"
@@ -578,7 +604,7 @@ export function MonitorSetup({
             disabled={!selected.length}
             onClick={() => onStart(selected)}
           >
-            {editing ? 'Apply changes' : 'Start split view'}
+            {t(editing ? 'monitor.apply' : 'monitor.start')}
           </button>
         </div>
         <div
