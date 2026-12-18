@@ -410,7 +410,7 @@ const ko = {
   'app.oldestFirst': '오래된 커밋부터 표시, 아래로 갈수록 최신',
   'app.newestFirst': '최신 커밋부터 표시, 아래로 갈수록 오래됨',
   'app.newerBelow': '↓ 최신으로',
-  'app.olderBelow': '↓ 과거로',
+  'app.olderBelow': '↓ 오래된 순',
   'app.monitor': '저장소 모니터',
   'app.repository': '{repository} 저장소',
   'app.commitGraph': '{repository} 커밋 그래프',
