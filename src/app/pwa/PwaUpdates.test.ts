@@ -211,3 +211,32 @@ test('unsupported or unavailable updates do not start activation or notification
     error: null,
   });
 });
+
+test('the approved worker finishing activation reloads once without waiting for the deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let activated = 0,
+    reloaded = 0;
+  const updates = new PwaUpdates(
+      async () => {
+        activated++;
+      },
+      () => {
+        reloaded++;
+      },
+    ),
+    worker = {},
+    other = {};
+  updates.ready(worker);
+  updates.activated(worker);
+  assert.equal(reloaded, 0);
+  await updates.apply();
+  updates.activated(other);
+  assert.equal(reloaded, 0);
+  updates.activated(worker);
+  updates.activated(worker);
+  updates.controlled(worker);
+  t.mock.timers.tick(15000);
+  assert.equal(activated, 1);
+  assert.equal(reloaded, 1);
+  assert.equal(updates.getSnapshot().error, null);
+});

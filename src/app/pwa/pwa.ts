@@ -13,6 +13,19 @@ export const pwaUpdates = new PwaUpdates(
   }),
 );
 
+const watched = new WeakSet<ServiceWorker>();
+function watch(worker: ServiceWorker) {
+  if (watched.has(worker)) return;
+  watched.add(worker);
+  worker.addEventListener('statechange', () => {
+    if (worker.state === 'activated') pwaUpdates.activated(worker);
+  });
+}
+function offer(worker: ServiceWorker) {
+  watch(worker);
+  pwaUpdates.ready(worker);
+}
+
 export function registerPwa() {
   if (
     started ||
@@ -28,7 +41,9 @@ export function registerPwa() {
     if (!controller || controller === previousController) return;
     const isUpdate = previousController !== null;
     previousController = controller;
-    if (isUpdate) pwaUpdates.controlled(controller);
+    if (!isUpdate) return;
+    watch(controller);
+    pwaUpdates.controlled(controller);
   };
   navigator.serviceWorker.addEventListener(
     'controllerchange',
@@ -37,14 +52,14 @@ export function registerPwa() {
   activateWaiting = registerSW({
     onNeedRefresh: () => {
       const waiting = registration?.waiting;
-      if (waiting) pwaUpdates.ready(waiting);
+      if (waiting) offer(waiting);
     },
     // Another tab's approval must not force this tab to reload while reading history.
     onNeedReload: controllerChanged,
     onRegisteredSW: (_url, value) => {
       registration = value;
       if (!value) return;
-      if (value.waiting) pwaUpdates.ready(value.waiting);
+      if (value.waiting) offer(value.waiting);
       let lastCheck = Date.now();
       const check = () => {
         if (

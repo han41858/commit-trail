@@ -62,6 +62,10 @@ export class PwaUpdates {
     }
     if (worker === this.attempt.worker) this.reloadOnce();
   };
+  // The approved worker finished activating. Tabs without a controller get no control event.
+  activated = (worker: object) => {
+    if (worker === this.attempt?.worker) this.reloadOnce();
+  };
   private reloadOnce() {
     if (this.reloading) return;
     this.reloading = true;
