@@ -50,12 +50,13 @@ test('approval activates once and reloads only after the new worker controls the
 
 test('another tab activating an update cannot reload an unapproved tab or repeat a dismissed notice', async () => {
   let reloaded = 0;
-  const worker = {},
+  const worker = { state: 'activated' as const },
     updates = new PwaUpdates(
       async () => {},
       () => {
         reloaded++;
       },
+      () => ({ active: worker, controller: worker }),
     );
   updates.ready(worker);
   updates.dismiss();
@@ -71,6 +72,8 @@ test('another tab activating an update cannot reload an unapproved tab or repeat
 test('activation failure leaves the page available, shows a fixed error and allows retry', async () => {
   let calls = 0,
     reloaded = 0;
+  const previous = { scriptURL: '/sw.js', state: 'activated' as const };
+  const worker = { scriptURL: previous.scriptURL, state: 'installed' as const };
   const updates = new PwaUpdates(
     async () => {
       calls++;
@@ -79,8 +82,8 @@ test('activation failure leaves the page available, shows a fixed error and allo
     () => {
       reloaded++;
     },
+    () => ({ active: previous, controller: previous }),
   );
-  const worker = {};
   updates.ready(worker);
   await updates.apply();
   assert.equal(reloaded, 0);
@@ -98,8 +101,11 @@ test('activation failure leaves the page available, shows a fixed error and allo
   assert.equal(calls, 1);
   assert.ok(!JSON.stringify(updates.getSnapshot()).includes('PRIVATE'));
   await updates.apply();
-  updates.controlled(worker);
   assert.equal(calls, 2);
+  assert.equal(reloaded, 0);
+  updates.controlled(previous);
+  assert.equal(reloaded, 0);
+  updates.controlled(worker);
   assert.equal(reloaded, 1);
 });
 
@@ -121,6 +127,39 @@ test('a worker that never activates times out without forcing a reload', async (
   assert.equal(reloaded, 0);
   updates.controlled(worker);
   assert.equal(reloaded, 0);
+});
+
+test('retry reloads once when the waiting worker activated without a control event', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const previous = { state: 'activated' as const };
+  const worker: { state: ServiceWorkerState } = { state: 'installed' };
+  let active: typeof worker = previous;
+  let activated = 0,
+    reloaded = 0;
+  const updates = new PwaUpdates(
+    async () => {
+      activated++;
+    },
+    () => {
+      reloaded++;
+    },
+    () => ({ active, controller: previous }),
+  );
+  updates.ready(worker);
+  await updates.apply();
+  worker.state = 'activated';
+  active = worker;
+  t.mock.timers.tick(15000);
+  assert.ok(updates.getSnapshot().error);
+  assert.equal(reloaded, 0);
+
+  await updates.apply();
+  await updates.apply();
+  updates.controlled(worker);
+  t.mock.timers.tick(15000);
+  assert.equal(activated, 1);
+  assert.equal(reloaded, 1);
+  assert.equal(updates.getSnapshot().error, null);
 });
 
 test('unsupported or unavailable updates do not start activation or notifications', async () => {

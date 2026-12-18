@@ -2,17 +2,15 @@ import { registerSW } from 'virtual:pwa-register';
 import { PwaUpdates } from './PwaUpdates';
 
 let registration: ServiceWorkerRegistration | undefined;
-let activeChanged = false,
-  started = false;
+let started = false;
 let activateWaiting: () => Promise<void> = async () => {};
-const unknownWorker = {};
 export const pwaUpdates = new PwaUpdates(
-  async () => {
-    if (activeChanged)
-      pwaUpdates.controlled(registration?.active ?? unknownWorker);
-    else await activateWaiting();
-  },
+  () => activateWaiting(),
   () => window.location.reload(),
+  () => ({
+    active: registration?.active,
+    controller: navigator.serviceWorker.controller,
+  }),
 );
 
 export function registerPwa() {
@@ -25,12 +23,14 @@ export function registerPwa() {
     return;
   started = true;
   activateWaiting = registerSW({
-    onNeedRefresh: () =>
-      pwaUpdates.ready(registration?.waiting ?? unknownWorker),
+    onNeedRefresh: () => {
+      const waiting = registration?.waiting;
+      if (waiting) pwaUpdates.ready(waiting);
+    },
     // Another tab's approval must not force this tab to reload while reading history.
     onNeedReload: () => {
-      activeChanged = true;
-      pwaUpdates.controlled(registration?.active ?? unknownWorker);
+      const controller = navigator.serviceWorker.controller;
+      if (controller) pwaUpdates.controlled(controller);
     },
     onRegisteredSW: (_url, value) => {
       registration = value;
