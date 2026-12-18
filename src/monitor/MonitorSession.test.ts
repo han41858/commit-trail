@@ -1059,7 +1059,10 @@ test('an unexpected rejection waits for its sibling request to settle', async ()
     slow.resolve({});
     await task;
     assert.equal(loop.getSnapshot().lastCompletedAt, 7000);
-    assert.equal(loop.getSnapshot().error, 'Network failed');
+    assert.deepEqual(loop.getSnapshot().error, {
+      key: 'refresh.failureDetail',
+      params: { detail: 'Network failed' },
+    });
     loop.stop();
   });
 });
@@ -1128,7 +1131,7 @@ test('discarded monitor sessions cannot complete a current cycle with a late res
     assert.equal(await completion, false);
     await tick();
     assert.equal(loop.getSnapshot().lastCompletedAt, 5000);
-    assert.equal(loop.getSnapshot().error, '');
+    assert.equal(loop.getSnapshot().error, null);
     loop.stop();
   });
 });

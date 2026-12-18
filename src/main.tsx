@@ -60,8 +60,13 @@ import { readStoredToken, TOKEN_STORAGE_KEY } from './token/tokenStorage';
 import { AccessTokenPanel } from './token/AccessTokenPanel';
 import { PopupBackdrop } from './shared/ui/PopupBackdrop';
 import { ViewOptions } from './app/ViewOptions';
-import { readViewOptions, saveViewOptions } from './app/viewOptions';
-import { I18nProvider } from './shared/i18n/I18nProvider';
+import {
+  readViewOptions,
+  saveViewOptions,
+  type ViewOptionValues,
+} from './app/viewOptions';
+import { I18nProvider, useI18n } from './shared/i18n/I18nProvider';
+import type { LanguageChoice } from './shared/i18n/language';
 import { AppStatus } from './app/AppStatus';
 import { OwnerRepositories } from './repository/OwnerRepositories';
 import { Analytics } from '@vercel/analytics/react';
@@ -71,7 +76,30 @@ import './monitor/monitor.css';
 
 const DEMO_REPO = 'han41858/commit-trail';
 
-function App() {
+function AppRoot() {
+  const [savedOptions] = useState(readViewOptions);
+  const [languageChoice, setLanguageChoice] = useState(savedOptions.language);
+  return (
+    <I18nProvider choice={languageChoice}>
+      <App
+        savedOptions={savedOptions}
+        languageChoice={languageChoice}
+        setLanguageChoice={setLanguageChoice}
+      />
+    </I18nProvider>
+  );
+}
+
+function App({
+  savedOptions,
+  languageChoice,
+  setLanguageChoice,
+}: {
+  savedOptions: ViewOptionValues;
+  languageChoice: LanguageChoice;
+  setLanguageChoice: (choice: LanguageChoice) => void;
+}) {
+  const { language, t } = useI18n();
   const { configuration, navigate } = useRepositoryLocation();
   const configurationKey = repositoryLocationKey(configuration);
   const lastMonitorSelection = useRef<readonly string[] | undefined>(undefined);
@@ -252,7 +280,6 @@ function App() {
   const [input, setInput] = useState(configuration.repositories[0] || '');
   const [appliedToken, setAppliedToken] = useState(savedToken.token),
     [authRevision, setAuthRevision] = useState(0),
-    [savedOptions] = useState(readViewOptions),
     [autoRefresh, setAutoRefresh] = useState(savedOptions.autoRefresh),
     [intervalChoice, setIntervalChoice] = useState<number | null>(
       savedOptions.interval,
@@ -267,7 +294,6 @@ function App() {
     [tokenApplied, setTokenApplied] = useState(savedToken.token !== ''),
     [auth, setAuth] = useState(false),
     [theme, setTheme] = useState(savedOptions.theme),
-    [languageChoice, setLanguageChoice] = useState(savedOptions.language),
     [options, setOptions] = useState(false);
   useEffect(() => {
     saveViewOptions({
@@ -779,7 +805,11 @@ function App() {
   }
   if (state.meta && state.baseHead) shareBranches.set(state.repo, state.base);
   else shareBranches.delete(state.repo);
-  const content = (
+  const directionLabel = reverse ? t('app.oldestFirst') : t('app.newestFirst');
+  const tokenLabel = tokenApplied
+    ? t('app.accessTokenApplied')
+    : t('app.accessToken');
+  return (
     <div
       ref={appRef}
       className={`app${monitorState.active ? ' app-monitor' : ''}`}
@@ -808,7 +838,7 @@ function App() {
       )}
       <main
         className={`graph-stage${monitorState.active ? ' monitor-stage' : ''}`}
-        aria-label={monitorState.active ? 'Repository monitor' : undefined}
+        aria-label={monitorState.active ? t('app.monitor') : undefined}
       >
         <section
           className={
@@ -818,7 +848,9 @@ function App() {
           hidden={!primaryActive}
           style={{ order: primaryOrder }}
           aria-label={
-            monitorState.active ? `Repository ${state.repo}` : undefined
+            monitorState.active
+              ? t('app.repository', { repository: state.repo })
+              : undefined
           }
         >
           {state.commits.length > 0 ? (
@@ -828,7 +860,7 @@ function App() {
               columnOrder={primaryOrder}
               label={
                 monitorState.active
-                  ? `Commit graph for ${state.repo}`
+                  ? t('app.commitGraph', { repository: state.repo })
                   : undefined
               }
               key={`${state.repo}:${state.base}:${reverse}`}
@@ -859,10 +891,10 @@ function App() {
           ) : monitorState.active ? (
             <div className="monitor-empty" role="status">
               {state.busy
-                ? 'Loading…'
+                ? t('ui.loading')
                 : state.error
-                  ? 'Repository unavailable'
-                  : 'No commits'}
+                  ? t('app.repositoryUnavailable')
+                  : t('app.noCommits')}
             </div>
           ) : (
             <div className="empty" data-loading={state.busy}>
@@ -872,22 +904,24 @@ function App() {
                   className="empty-tagline"
                   aria-hidden={state.busy || undefined}
                 >
-                  Follow your commit trail.
+                  {t('app.tagline')}
                 </span>
                 {state.busy && (
-                  <span className="empty-loading">Loading...</span>
+                  <span className="empty-loading">{t('ui.loading')}</span>
                 )}
               </h1>
               <p
                 className="empty-description"
                 aria-hidden={state.busy || undefined}
               >
-                Choose a repository. Explore its branches as they evolve.
+                {t('app.intro')}
               </p>
               <button
                 type="button"
                 className="demo-button"
-                aria-label={`Explore ${DEMO_REPO}`}
+                aria-label={t('app.exploreRepository', {
+                  repository: DEMO_REPO,
+                })}
                 aria-hidden={state.busy || undefined}
                 disabled={state.busy}
                 onClick={() => {
@@ -895,7 +929,7 @@ function App() {
                   open(DEMO_REPO);
                 }}
               >
-                <span>Explore</span>
+                <span>{t('app.explore')}</span>
                 <span className="demo-repository">{DEMO_REPO}</span>
               </button>
             </div>
@@ -947,7 +981,7 @@ function App() {
           )}
       </main>
       <header className="topbar" ref={toolbarRef}>
-        <a className="brand" href="./" aria-label="Commit Trail home">
+        <a className="brand" href="./" aria-label={t('app.home')}>
           <img src={logo} alt="" width="36" height="36" /> Commit Trail
         </a>
         <RepositoryInput
@@ -970,23 +1004,15 @@ function App() {
           </div>
           <button
             className="direction-toggle"
-            aria-label={
-              reverse
-                ? 'Oldest first; newer commits below'
-                : 'Newest first; older commits below'
-            }
-            title={
-              reverse
-                ? 'Oldest first; newer commits below'
-                : 'Newest first; older commits below'
-            }
+            aria-label={directionLabel}
+            title={directionLabel}
             aria-pressed={reverse}
             onClick={() => {
               setSelection(null);
               void history.setDirection(!reverse);
             }}
           >
-            {reverse ? '↓ Newer' : '↓ Older'}
+            {reverse ? t('app.newerBelow') : t('app.olderBelow')}
           </button>
           <RefreshButton
             nextAt={refreshState.nextAt}
@@ -1010,10 +1036,8 @@ function App() {
           <button
             className="token-button"
             ref={tokenButtonRef}
-            aria-label={
-              tokenApplied ? 'Access token (applied)' : 'Access token'
-            }
-            title={tokenApplied ? 'Access token applied' : 'Access token'}
+            aria-label={tokenLabel}
+            title={tokenLabel}
             aria-expanded={auth}
             onClick={() => {
               if (auth) setAuth(false);
@@ -1029,14 +1053,14 @@ function App() {
               <path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z" />
               <path d="M15 5v2M15 11v2M15 17v2" />
             </svg>
-            <span className="token-label">Token</span>
+            <span className="token-label">{t('app.token')}</span>
           </button>
           <button
             type="button"
             className="monitor-trigger"
             ref={monitorButtonRef}
-            aria-label="Split view"
-            title="Split view"
+            aria-label={t('app.splitView')}
+            title={t('app.splitView')}
             onClick={() => {
               setOptions(false);
               setAuth(false);
@@ -1059,7 +1083,7 @@ function App() {
           <button
             className="options-trigger"
             ref={optionsButtonRef}
-            aria-label="Options"
+            aria-label={t('app.settings')}
             aria-expanded={options}
             aria-controls="options-menu"
             onClick={() => setOptions(!options)}
@@ -1107,16 +1131,18 @@ function App() {
       )}
       {state.error && !errorDismissed && !auth && !monitorState.active && (
         <div className="error floating-panel" role="alert">
-          <span className="error-message">{state.error}</span>
+          <span className="error-message">
+            {t('app.repositoryError', { detail: state.error })}
+          </span>
           <div className="error-actions">
             <button
               disabled={state.busy || retrySeconds > 0}
               onClick={() => void history.retry()}
             >
-              {retryLabel(retrySeconds)}
+              {retryLabel(retrySeconds, language)}
             </button>
             {state.error.includes('GitHub') && (
-              <button onClick={openTokenPopup}>Access token</button>
+              <button onClick={openTokenPopup}>{t('app.accessToken')}</button>
             )}
           </div>
         </div>
@@ -1157,14 +1183,13 @@ function App() {
       <Analytics beforeSend={analyticsBeforeSend} />
     </div>
   );
-  return <I18nProvider choice={languageChoice}>{content}</I18nProvider>;
 }
 debug.setMode(
   new URLSearchParams(location.search).get('debug') === '1' ? 'button' : 'off',
 );
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <AppRoot />
   </React.StrictMode>,
 );
 

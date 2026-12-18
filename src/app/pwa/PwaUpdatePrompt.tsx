@@ -1,14 +1,17 @@
 import { useState, useSyncExternalStore } from 'react';
+import { useI18n } from '../../shared/i18n/I18nProvider';
+import { formatMessage } from '../../shared/i18n/messages';
 import { pwaUpdates } from './pwa';
 
 export function PwaUpdatePrompt() {
+  const { language, t } = useI18n();
   const state = useSyncExternalStore(
     pwaUpdates.subscribe,
     pwaUpdates.getSnapshot,
   );
   const [buttonSize, setButtonSize] = useState<{
-    width: number;
-    height: number;
+    minWidth: number;
+    minHeight: number;
   }>();
   if (!state.visible) return null;
   return (
@@ -16,7 +19,7 @@ export function PwaUpdatePrompt() {
       className="pwa-update"
       data-pwa-ui
       role="status"
-      aria-label="App update"
+      aria-label={t('pwa.update')}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
@@ -24,7 +27,9 @@ export function PwaUpdatePrompt() {
         }
       }}
     >
-      <span>{state.error || 'A new version of Commit Trail is ready.'}</span>
+      <span>
+        {state.error ? formatMessage(language, state.error) : t('pwa.ready')}
+      </span>
       <button
         className="pwa-update-apply primary"
         type="button"
@@ -32,20 +37,20 @@ export function PwaUpdatePrompt() {
         disabled={state.applying}
         onClick={(event) => {
           const { width, height } = event.currentTarget.getBoundingClientRect();
-          setButtonSize({ width, height });
+          setButtonSize({ minWidth: width, minHeight: height });
           void pwaUpdates.apply();
         }}
       >
-        {state.applying ? 'Updating…' : 'Update app'}
+        {state.applying ? t('pwa.applying') : t('pwa.apply')}
       </button>
       <button
         className="pwa-update-later"
         type="button"
         disabled={state.applying}
-        aria-label="Dismiss app update"
+        aria-label={t('pwa.dismiss')}
         onClick={pwaUpdates.dismiss}
       >
-        Later
+        {t('pwa.later')}
       </button>
     </section>
   );

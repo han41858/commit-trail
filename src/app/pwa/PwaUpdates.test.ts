@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { formatMessage } from '../../shared/i18n/messages';
 import { PwaUpdates } from './PwaUpdates';
 
 test('a ready version waits for consent; closing suppresses the same version only', () => {
@@ -84,7 +85,17 @@ test('activation failure leaves the page available, shows a fixed error and allo
   await updates.apply();
   assert.equal(reloaded, 0);
   assert.equal(updates.getSnapshot().applying, false);
-  assert.ok(updates.getSnapshot().error);
+  const error = updates.getSnapshot().error;
+  assert.ok(error);
+  assert.equal(
+    formatMessage('en', error),
+    'Could not apply the update. Please try again.',
+  );
+  assert.equal(
+    formatMessage('ko', error),
+    '업데이트를 적용하지 못했습니다. 다시 시도해 주세요.',
+  );
+  assert.equal(calls, 1);
   assert.ok(!JSON.stringify(updates.getSnapshot()).includes('PRIVATE'));
   await updates.apply();
   updates.controlled(worker);
@@ -127,6 +138,6 @@ test('unsupported or unavailable updates do not start activation or notification
   assert.deepEqual(updates.getSnapshot(), {
     visible: false,
     applying: false,
-    error: '',
+    error: null,
   });
 });
