@@ -15,7 +15,10 @@ function combineRefreshResults(
   const failures = results.filter(
     ({ error, errorMessage }) => error || errorMessage,
   );
-  const message = failures.length === 1 ? failures[0].errorMessage : undefined;
+  // A translated cause follows the UI language; the joined text is English only.
+  const message = failures.find(
+    ({ errorMessage }) => errorMessage,
+  )?.errorMessage;
   return {
     error:
       results

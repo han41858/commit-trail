@@ -125,8 +125,11 @@ test('primary and secondary rate limits include a retry deadline; permission err
       const time = new Intl.DateTimeFormat('ko', {
         hour: '2-digit',
         minute: '2-digit',
+        hourCycle: 'h23',
       }).format(reset * 1000);
       assert.ok(formatMessage('ko', detail).includes(time));
+      assert.doesNotMatch(formatMessage('ko', detail), /오전|오후/);
+      assert.doesNotMatch(formatMessage('en', detail), /\b[AP]M\b/);
       return (
         e.retryAt === reset * 1000 &&
         e.message.includes('rate limit') &&

@@ -614,6 +614,7 @@ export function formatMessage(language: Language, message: Message) {
       retryAt: formatDateTime(language, Number(message.params.retryAt), {
         hour: '2-digit',
         minute: '2-digit',
+        hourCycle: 'h23',
       }),
     });
   }

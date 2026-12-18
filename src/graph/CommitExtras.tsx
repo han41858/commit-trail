@@ -144,9 +144,7 @@ export function CommitExtras({
         {data?.runs.map((run) => {
           const jobs = completedJobCount(run, info.jobs),
             status = runStatus(run, language),
-            name =
-              run.name ||
-              t('graph.workflowId', { id: number(run.workflow_id) }),
+            name = run.name || t('graph.workflowId', { id: run.workflow_id }),
             duration = runElapsed(run, now, language) || '—',
             runAttempt = number(attempt(run)),
             jobLabel = jobs

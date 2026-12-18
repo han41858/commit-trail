@@ -148,11 +148,6 @@ export function BranchPicker({
                       })}
             </div>
           )}
-          {state.refreshNotice && (
-            <p className="ranking-status" role="status">
-              {formatMessage(language, state.refreshNotice)}
-            </p>
-          )}
           <div className="branch-options">
             {shown.map((b) => {
               const count = mergedCount(state.ranking.counts, b.name);
