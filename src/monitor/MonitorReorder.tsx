@@ -8,6 +8,8 @@ import {
   type PointerEvent,
 } from 'react';
 import { monitorDropTarget } from './monitorReorder';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatMessage, type Message } from '../shared/i18n/messages';
 import {
   MonitorRepositoryName,
   MonitorRepositoryNameDialog,
@@ -44,15 +46,16 @@ export const MonitorReorder = memo(function MonitorReorder({
   entries: readonly Entry[];
   onReorder: (repository: string, to: number) => void;
 }) {
+  const { language, t } = useI18n();
   const grid = useRef<HTMLDivElement>(null),
     preview = useRef<HTMLDivElement>(null),
     drag = useRef<Drag | null>(null),
     longPress = useRef<number | null>(null),
     dropAnimation = useRef<Animation | undefined>(undefined);
   const [visual, setVisual] = useState<Visual | null>(null),
-    [announcement, setAnnouncement] = useState('');
+    [announcement, setAnnouncement] = useState<Message | null>(null);
   const [fullRepository, setFullRepository] = useState<string | null>(null);
-  const reset = useCallback((message = '', update = true) => {
+  const reset = useCallback((message?: Message, update = true) => {
     if (longPress.current !== null) window.clearTimeout(longPress.current);
     longPress.current = null;
     const current = drag.current;
@@ -71,12 +74,15 @@ export const MonitorReorder = memo(function MonitorReorder({
         ? repository
         : null,
     );
-    return () => reset('', false);
+    return () => reset(undefined, false);
   }, [entries, reset]);
   useEffect(() => {
     const cancel = () => {
       if (drag.current)
-        reset(`Reordering ${drag.current.repository} cancelled.`);
+        reset({
+          key: 'monitor.reorderCancelled',
+          params: { repository: drag.current.repository },
+        });
     };
     const escape = (event: KeyboardEvent) => {
       if (!drag.current || event.key !== 'Escape') return;
@@ -113,7 +119,7 @@ export const MonitorReorder = memo(function MonitorReorder({
           : visual.y + (visual.touch ? 32 : 18);
     element.style.left = `${Math.max(left + 8, Math.min(x, left + width - size.width - 8))}px`;
     element.style.top = `${Math.max(top + 8, Math.min(y, top + height - size.height - 8))}px`;
-  }, [visual]);
+  }, [visual, language]);
   function move(current: Drag) {
     const bounds = [...(grid.current?.children || [])].map((element) =>
       element.getBoundingClientRect(),
@@ -121,9 +127,14 @@ export const MonitorReorder = memo(function MonitorReorder({
     const target = monitorDropTarget(bounds, current.x, current.from);
     if (!target) return;
     if (current.to !== target.to)
-      setAnnouncement(
-        `Moving ${current.repository}. Position ${target.to + 1} of ${entries.length}.`,
-      );
+      setAnnouncement({
+        key: 'monitor.moving',
+        params: {
+          repository: current.repository,
+          position: target.to + 1,
+          total: entries.length,
+        },
+      });
     current.to = target.to;
     setVisual({
       repository: current.repository,
@@ -139,9 +150,14 @@ export const MonitorReorder = memo(function MonitorReorder({
     current.active = true;
     dropAnimation.current?.cancel();
     current.element.setPointerCapture(current.pointerId);
-    setAnnouncement(
-      `Moving ${current.repository}. Position ${current.from + 1} of ${entries.length}.`,
-    );
+    setAnnouncement({
+      key: 'monitor.moving',
+      params: {
+        repository: current.repository,
+        position: current.from + 1,
+        total: entries.length,
+      },
+    });
     move(current);
   }
   function finish(event: PointerEvent<HTMLButtonElement>, commit: boolean) {
@@ -171,14 +187,29 @@ export const MonitorReorder = memo(function MonitorReorder({
           { duration: 600, easing: 'ease-out' },
         );
       }
-      setAnnouncement(
-        `${current.repository} moved to position ${current.to + 1} of ${entries.length}.`,
-      );
+      setAnnouncement({
+        key: 'monitor.moved',
+        params: {
+          repository: current.repository,
+          position: current.to + 1,
+          total: entries.length,
+        },
+      });
     } else if (current.active)
       setAnnouncement(
         commit && valid
-          ? `${current.repository} kept position ${current.from + 1} of ${entries.length}.`
-          : `Reordering ${current.repository} cancelled.`,
+          ? {
+              key: 'monitor.keptPosition',
+              params: {
+                repository: current.repository,
+                position: current.from + 1,
+                total: entries.length,
+              },
+            }
+          : {
+              key: 'monitor.reorderCancelled',
+              params: { repository: current.repository },
+            },
       );
   }
   return (
@@ -193,9 +224,11 @@ export const MonitorReorder = memo(function MonitorReorder({
             <button
               type="button"
               className="monitor-reorder-handle"
-              title="Drag to reorder"
-              aria-label={`Reorder ${entry.repository}`}
-              aria-description="Drag to reorder. Keyboard ordering is available in Split view setup."
+              title={t('monitor.dragToReorder')}
+              aria-label={t('monitor.reorder', {
+                repository: entry.repository,
+              })}
+              aria-description={t('monitor.columnReorderHelp')}
               aria-pressed={visual?.repository === entry.repository}
               disabled={entries.length < 2}
               onContextMenu={(event) => event.preventDefault()}
@@ -241,7 +274,10 @@ export const MonitorReorder = memo(function MonitorReorder({
                       current.y - current.startY,
                     ) > 6
                   )
-                    reset(`Reordering ${current.repository} cancelled.`);
+                    reset({
+                      key: 'monitor.reorderCancelled',
+                      params: { repository: current.repository },
+                    });
                   return;
                 }
                 event.preventDefault();
@@ -290,7 +326,10 @@ export const MonitorReorder = memo(function MonitorReorder({
             <div>
               <strong>{visual.repository}</strong>
               <small>
-                Position {visual.to + 1} of {entries.length}
+                {t('monitor.position', {
+                  position: visual.to + 1,
+                  total: entries.length,
+                })}
               </small>
             </div>
           </div>
@@ -310,7 +349,7 @@ export const MonitorReorder = memo(function MonitorReorder({
         />
       )}
       <div className="monitor-order-status" role="status" aria-live="polite">
-        {announcement}
+        {announcement && formatMessage(language, announcement)}
       </div>
     </>
   );

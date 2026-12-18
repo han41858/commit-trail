@@ -389,6 +389,13 @@
   font-size: 10px;
   overflow-wrap: anywhere;
 }
+.monitor-commit-count,
+.monitor-empty {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .monitor-status p {
   margin: 0;
   flex-basis: 100%;
@@ -396,7 +403,7 @@
   line-height: 1.4;
 }
 .monitor-empty {
-  padding: 48px 8px 0;
+  padding: 48px min(8px, 10%) 0;
   text-align: center;
   font-size: 11px;
   color: var(--muted);
@@ -473,6 +480,18 @@
 .monitor-setup p {
   color: var(--muted);
   line-height: 1.5;
+}
+.monitor-language > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.monitor-language select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
 }
 .monitor-setup h3 {
   font-size: 11px;

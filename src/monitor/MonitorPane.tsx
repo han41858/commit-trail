@@ -13,6 +13,24 @@ import { CommitDetails } from '../graph/CommitDetails';
 import type { MonitorEntry, MonitorSession } from './MonitorSession';
 import { useMonitorDetailsPosition } from './useMonitorDetailsPosition';
 import { LoadingIndicator } from '../shared/ui/LoadingIndicator';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatNumber } from '../shared/i18n/format';
+
+export function MonitorEmpty({ state }: { state: HistorySnapshot }) {
+  const { t } = useI18n();
+  const label = t(
+    state.busy
+      ? 'ui.loading'
+      : state.error
+        ? 'app.repositoryUnavailable'
+        : 'app.noCommits',
+  );
+  return (
+    <div className="monitor-empty" role="status" title={label}>
+      {label}
+    </div>
+  );
+}
 
 export function MonitorStatus({
   state,
@@ -27,24 +45,35 @@ export function MonitorStatus({
   limited: boolean;
   anonymous: boolean;
 }) {
-  const error =
-    state.error ||
-    state.refreshError ||
-    state.discoveryError ||
-    Object.values(extras.errors).join(' · ');
+  const { language, t } = useI18n();
+  const count = formatNumber(language, state.commits.length);
+  const commits = t(
+    state.commits.length === 1 ? 'status.oneCommit' : 'status.commits',
+    { count },
+  );
+  const metadataError = Object.values(extras.errors).join(' · ');
+  const error = state.error
+    ? t('app.repositoryError', { detail: state.error })
+    : state.refreshError
+      ? t('refresh.failureDetail', { detail: state.refreshError })
+      : state.discoveryError
+        ? t('monitor.discoveryFailed', { detail: state.discoveryError })
+        : metadataError
+          ? t('monitor.metadataFailed', { detail: metadataError })
+          : '';
   return (
     <div className="monitor-status">
-      <span>{state.commits.length.toLocaleString()} commits</span>
+      <span className="monitor-commit-count" title={commits}>
+        {commits}
+      </span>
       <LoadingIndicator
         busy={state.busy || extras.busy || refreshing}
         repository={state.repo}
-        label="Loading repository"
+        label={t('monitor.loadingRepository')}
       />
       {limited ? (
         <p role="status">
-          {anonymous
-            ? 'GitHub rate limit · token needed'
-            : 'GitHub rate limit · waiting to retry'}
+          {t(anonymous ? 'monitor.rateLimitToken' : 'monitor.rateLimitWaiting')}
         </p>
       ) : error ? (
         <p role="alert">{error}</p>
@@ -75,6 +104,7 @@ export const MonitorPane = memo(function MonitorPane({
   onSelect: (repository: string, commit: Commit) => void;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const state = useSyncExternalStore(
       entry.history.subscribe,
       entry.history.getSnapshot,
@@ -119,7 +149,7 @@ export const MonitorPane = memo(function MonitorPane({
       className="monitor-column"
       ref={pane}
       style={{ order }}
-      aria-label={`Repository ${entry.repository}`}
+      aria-label={t('app.repository', { repository: entry.repository })}
     >
       {state.commits.length > 0 ? (
         <Graph
@@ -144,16 +174,10 @@ export const MonitorPane = memo(function MonitorPane({
           defaultBranch={state.meta?.default_branch}
           info={extras.bySha}
           onVisible={watch}
-          label={`Commit graph for ${entry.repository}`}
+          label={t('app.commitGraph', { repository: entry.repository })}
         />
       ) : (
-        <div className="monitor-empty" role="status">
-          {state.busy
-            ? 'Loading…'
-            : state.error
-              ? 'Repository unavailable'
-              : 'No commits'}
-        </div>
+        <MonitorEmpty state={state} />
       )}
       {selected && (
         <CommitDetails

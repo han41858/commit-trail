@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { PopupBackdrop } from '../shared/ui/PopupBackdrop';
 import { fitRepositoryName } from './fitRepositoryName';
+import { useI18n } from '../shared/i18n/I18nProvider';
 
 export function MonitorRepositoryName({
   repository,
@@ -16,6 +17,7 @@ export function MonitorRepositoryName({
   repository: string;
   onShowFullName: (repository: string) => void;
 }) {
+  const { t } = useI18n();
   const label = useRef<HTMLSpanElement>(null);
   const full = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -124,7 +126,8 @@ export function MonitorRepositoryName({
         type="button"
         className="monitor-name-reveal"
         ref={reveal}
-        aria-label={`Show full repository name: ${repository}`}
+        aria-label={t('monitor.showFullName', { repository })}
+        title={t('monitor.showFullName', { repository })}
         aria-haspopup="dialog"
         onPointerDown={(event) => {
           if (!event.isPrimary) return;
@@ -173,6 +176,7 @@ export function MonitorRepositoryNameDialog({
   repository: string;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const nameId = useId();
@@ -197,10 +201,10 @@ export function MonitorRepositoryNameDialog({
         onClose={() => dialog.current?.close()}
       >
         <section className="monitor-name-panel floating-panel">
-          <h2 id={titleId}>Repository name</h2>
+          <h2 id={titleId}>{t('monitor.repositoryName')}</h2>
           <p id={nameId}>{repository}</p>
           <form method="dialog">
-            <button type="submit">Close</button>
+            <button type="submit">{t('monitor.close')}</button>
           </form>
         </section>
       </PopupBackdrop>

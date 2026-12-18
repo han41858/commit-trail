@@ -30,7 +30,11 @@ export async function measureRefresh(
   debug.bindGraph(history.getSnapshot().commits, cycle);
   try {
     const result = await run(cycle);
-    debug.finish(cycle, 'work', result.error ? 'failed' : 'completed');
+    debug.finish(
+      cycle,
+      'work',
+      result.error || result.errorMessage ? 'failed' : 'completed',
+    );
     return result;
   } catch (error) {
     debug.finish(cycle, 'work', 'failed');

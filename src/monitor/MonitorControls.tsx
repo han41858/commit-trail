@@ -2,6 +2,7 @@ import type { MonitorSession } from './MonitorSession';
 import type { RefreshState } from '../shared/refresh/RefreshLoop';
 import { RefreshFill, RefreshTimer } from '../shared/refresh/RefreshButton';
 import { MonitorReorder } from './MonitorReorder';
+import { useI18n } from '../shared/i18n/I18nProvider';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 
 export function MonitorControls({
@@ -27,6 +28,7 @@ export function MonitorControls({
   toggleRef: RefObject<HTMLButtonElement | null>;
   onExit: () => void;
 }) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const actions = useRef<HTMLDivElement>(null);
   const drawerId = useId();
@@ -49,11 +51,11 @@ export function MonitorControls({
   };
   const nextAt = Math.max(refreshState.nextAt, monitorState.retryAt),
     sweeping = autoRefresh && !refreshState.waitingForInitialLoad && !limited;
+  const toggleLabel = t(
+    expanded ? 'monitor.hideControls' : 'monitor.showControls',
+  );
   return (
-    <header
-      className="monitor-controls"
-      aria-label="Repository monitor controls"
-    >
+    <header className="monitor-controls" aria-label={t('monitor.controls')}>
       <div
         className="monitor-actions"
         ref={actions}
@@ -76,8 +78,8 @@ export function MonitorControls({
           <button
             type="button"
             className="monitor-exit"
-            aria-label="Return to single view"
-            title="Return to single view"
+            aria-label={t('monitor.exit')}
+            title={t('monitor.exit')}
             onClick={() => activate(onExit)}
           >
             <svg
@@ -108,8 +110,8 @@ export function MonitorControls({
           <button
             type="button"
             className="monitor-manage"
-            aria-label="Manage repositories"
-            title="Manage repositories"
+            aria-label={t('monitor.manage')}
+            title={t('monitor.manage')}
             onClick={() => activate(onManage)}
           >
             <svg
@@ -131,10 +133,8 @@ export function MonitorControls({
           type="button"
           className="monitor-toggle"
           ref={toggleRef}
-          aria-label={
-            expanded ? 'Hide monitor controls' : 'Show monitor controls'
-          }
-          title={expanded ? 'Hide monitor controls' : 'Show monitor controls'}
+          aria-label={toggleLabel}
+          title={toggleLabel}
           aria-expanded={expanded}
           aria-controls={drawerId}
           onClick={() => setExpanded((value) => !value)}

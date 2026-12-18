@@ -10,6 +10,7 @@ function refreshFailure(detail?: string): Message {
 // from completion means that the owning session was discarded.
 export type RefreshResult = {
   error?: string;
+  errorMessage?: Message;
   retryAt?: number;
   completion?: Promise<boolean> | null;
 };
@@ -227,7 +228,9 @@ export class RefreshLoop {
       .then((result) => {
         if (generation !== this.generation) return;
         this.publish({
-          error: result.error ? refreshFailure(result.error) : null,
+          error:
+            result.errorMessage ??
+            (result.error ? refreshFailure(result.error) : null),
           retryAt: result.retryAt || 0,
           ...(result.completion === undefined
             ? { lastCompletedAt: this.clock.now() }

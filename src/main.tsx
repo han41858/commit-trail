@@ -37,7 +37,11 @@ import {
 } from './monitor/MonitorRepositories';
 import { MonitorSetup } from './monitor/MonitorSetup';
 import { MonitorControls } from './monitor/MonitorControls';
-import { MonitorPane, MonitorStatus } from './monitor/MonitorPane';
+import {
+  MonitorEmpty,
+  MonitorPane,
+  MonitorStatus,
+} from './monitor/MonitorPane';
 import { useMonitorDetailsPosition } from './monitor/useMonitorDetailsPosition';
 import { useRepositoryLocation } from './repository/useRepositoryLocation';
 import { repositoryLocationKey } from './repository/repositoryLocation';
@@ -382,6 +386,25 @@ function App({
     : 0;
   const primaryActive = !monitorState.active || !!primaryEntry;
   const monitorLimited = monitorState.retryAt > Date.now();
+  // Translated graph labels must not retrigger the request effects.
+  const loadPrimary = useCallback(
+    (sources?: string[]) => {
+      if (monitor.canRequest()) void history.loadMore(sources);
+    },
+    [history, monitor],
+  );
+  const watchPrimary = useCallback(
+    (shas: string[]) => {
+      if (
+        primaryActive &&
+        extras.repo === state.repo &&
+        !monitorLimited &&
+        monitor.canRequest()
+      )
+        info.watch(shas);
+    },
+    [primaryActive, extras.repo, state.repo, monitorLimited, monitor, info],
+  );
   const [topInset, setTopInset] = useState(
     window.innerWidth <= 800 ? 136 : 108,
   );
@@ -874,9 +897,7 @@ function App({
               onSelect={select}
               onClearSelection={clearSelection}
               hasMore={state.more && !state.error && !monitorLimited}
-              onLoadMore={(sources) => {
-                if (monitor.canRequest()) void history.loadMore(sources);
-              }}
+              onLoadMore={loadPrimary}
               frontiers={state.frontiers}
               pendingSources={state.pendingSources}
               topInset={monitorState.active ? 34 : topInset}
@@ -884,18 +905,10 @@ function App({
               baseHead={state.baseHead}
               defaultBranch={state.meta?.default_branch}
               info={extras.bySha}
-              onVisible={(shas) => {
-                if (primaryActive && monitor.canRequest()) info.watch(shas);
-              }}
+              onVisible={watchPrimary}
             />
           ) : monitorState.active ? (
-            <div className="monitor-empty" role="status">
-              {state.busy
-                ? t('ui.loading')
-                : state.error
-                  ? t('app.repositoryUnavailable')
-                  : t('app.noCommits')}
-            </div>
+            <MonitorEmpty state={state} />
           ) : (
             <div className="empty" data-loading={state.busy}>
               <BrandMark staticSrc={logo} animatedSrc={animatedLogo} />
@@ -1159,6 +1172,8 @@ function App({
               : lastMonitorSelection.current
           }
           editing={monitorState.active}
+          languageChoice={languageChoice}
+          onLanguageChange={setLanguageChoice}
           branches={shareBranches}
           onClose={closeMonitorSetup}
           onStart={(repositories) => {
