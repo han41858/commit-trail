@@ -111,6 +111,15 @@ test('branch badge painting and hit areas stay out of the commit message column'
   }
 });
 
+test('long Korean branch labels and painted hit bounds stay inside a narrow column', (t) => {
+  const name = '기능/아주긴브랜치이름을좁은열에서표시하는경우입니다';
+  const { frame, badges } = renderer(t).draw(180, 0, 100, [name]);
+  assert.equal(badges.length, 1);
+  assert.equal(badges[0].name, name);
+  assert.match(badges[0].text, /…$/);
+  assert(badges[0].x + badges[0].width <= frame.messageX);
+});
+
 test('badges can use the full graph column when commit messages are hidden', (t) => {
   const render = renderer(t);
   const { frame, badges } = render.draw(180, 20);

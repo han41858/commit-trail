@@ -1,5 +1,10 @@
-import { GitHubError } from '../shared/github/api';
+import {
+  GitHubConnectionError,
+  GitHubError,
+  githubErrorDetail,
+} from '../shared/github/api';
 import { GitHubReader } from '../shared/github/GitHubReader';
+import { formatMessage, type Message } from '../shared/i18n/messages';
 import { parseRepo } from '../shared/model';
 
 export type OwnerRepository = {
@@ -14,6 +19,7 @@ export type OwnerRepository = {
 export type OwnerRepositorySource = {
   busy: boolean;
   error: string;
+  errorMessage?: Message;
   retryAt: number | null;
   more: boolean;
 };
@@ -237,6 +243,9 @@ export class OwnerRepositories {
         ? {
             busy: source.busy,
             error: source.error,
+            ...(source.errorMessage
+              ? { errorMessage: source.errorMessage }
+              : {}),
             retryAt: source.retryAt,
             more: source.more,
           }
@@ -265,6 +274,7 @@ export class OwnerRepositories {
       return;
     source.busy = true;
     source.error = '';
+    source.errorMessage = undefined;
     source.retryAt = null;
     this.publish(session);
     const page = source.page + 1;
@@ -304,15 +314,18 @@ export class OwnerRepositories {
     } catch (error) {
       if (session !== this.session || source.reader.controller.signal.aborted)
         return;
-      source.error =
+      const detail: Message | undefined =
         error instanceof GitHubError
           ? name === 'public' && error.status === 404
-            ? 'GitHub owner not found. Check the owner name and retry.'
-            : error.message
-          : error instanceof Error &&
-              error.message.startsWith('Could not reach GitHub.')
-            ? error.message
-            : 'Could not load repositories. Please retry.';
+            ? { key: 'github.ownerNotFound' }
+            : githubErrorDetail(error)
+          : error instanceof GitHubConnectionError
+            ? error.detail
+            : { key: 'github.ownerLoadFailed' };
+      source.errorMessage = detail;
+      source.error = detail
+        ? formatMessage('en', detail)
+        : (error as Error).message;
       source.retryAt =
         error instanceof GitHubError ? error.retryAt || null : null;
       this.retryAt[name] = Math.max(this.retryAt[name], source.retryAt || 0);

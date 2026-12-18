@@ -1,3 +1,5 @@
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatDateTime } from '../shared/i18n/format';
 import type { Commit } from '../shared/model';
 import { emojify } from '../shared/emoji';
 import { CommitExtras } from './CommitExtras';
@@ -29,6 +31,7 @@ export function CommitDetails({
   style?: CSSProperties;
   repository?: string;
 }) {
+  const { language, t } = useI18n();
   const ownRef = useRef<HTMLElement>(null),
     container = panelRef || ownRef,
     content = useRef<HTMLDivElement>(null),
@@ -81,7 +84,7 @@ export function CommitDetails({
       ref={container}
       style={style}
       tabIndex={-1}
-      aria-label="Commit details"
+      aria-label={t('graph.details')}
       aria-describedby={repository ? repositoryId : undefined}
       onFocus={(event) => {
         if (event.target === event.currentTarget)
@@ -100,8 +103,8 @@ export function CommitDetails({
             href={commit.html_url}
             target="_blank"
             rel="noreferrer"
-            aria-label="View commit on GitHub"
-            title="View on GitHub"
+            aria-label={t('graph.viewCommit')}
+            title={t('graph.viewOnGitHub')}
           >
             <svg
               width="18"
@@ -116,7 +119,7 @@ export function CommitDetails({
         )}
         <button
           className="close"
-          aria-label="Close commit details"
+          aria-label={t('graph.closeDetails')}
           onClick={onClose}
         >
           ×
@@ -127,7 +130,7 @@ export function CommitDetails({
         ref={content}
         tabIndex={0}
         role="region"
-        aria-label="Commit details content"
+        aria-label={t('graph.detailsContent')}
         onScroll={loadMore}
         onWheel={(event) => {
           if (event.deltaY > 0) loadMore();
@@ -158,14 +161,23 @@ export function CommitDetails({
                 <time
                   className="commit-authored"
                   dateTime={authored!}
-                  title={date.toLocaleString()}
+                  title={formatDateTime(language, date, {
+                    year: 'numeric',
+                    month: 'numeric',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hourCycle: 'h23',
+                  })}
                 >
-                  {date.toLocaleString(undefined, {
+                  {formatDateTime(language, date, {
                     year: 'numeric',
                     month: '2-digit',
                     day: '2-digit',
                     hour: '2-digit',
                     minute: '2-digit',
+                    hourCycle: 'h23',
                   })}
                 </time>
               )}
@@ -176,7 +188,7 @@ export function CommitDetails({
                 <>
                   {' '}
                   <span className="commit-author">
-                    by {commit.commit.author.name}
+                    {t('graph.byAuthor', { name: commit.commit.author.name })}
                   </span>
                 </>
               )}
@@ -185,7 +197,7 @@ export function CommitDetails({
             {info && <CommitExtras sha={commit.sha} info={info} />}
           </>
         ) : (
-          <p>Tap a node to inspect a commit.</p>
+          <p>{t('graph.inspectCommit')}</p>
         )}
       </div>
     </aside>

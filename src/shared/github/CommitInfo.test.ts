@@ -304,6 +304,28 @@ test('workflow badges keep final results distinct and never infer success before
     label: 'Unknown state',
   });
 });
+test('Korean status and elapsed labels preserve the run icon, attempt and time calculation', () => {
+  const completed = run(1, 'completed', 'timed_out', {
+    run_started_at: '2026-10-30T00:00:00Z',
+    updated_at: '2026-10-30T01:02:03Z',
+  });
+  const now = Date.parse('2026-11-01T00:00:00Z');
+  assert.deepEqual(runStatus(completed, 'ko'), {
+    icon: 'timed_out',
+    label: '시간 초과',
+  });
+  assert.deepEqual(runStatus(run(1, 'in_progress', null), 'ko'), {
+    icon: 'running',
+    label: '실행 중',
+  });
+  assert.deepEqual(runStatus(run(1, 'completed', 'future_result'), 'ko'), {
+    icon: 'unknown',
+    label: '알 수 없는 결과',
+  });
+  assert.equal(runElapsed(completed, now, 'en'), '1h 2m 3s');
+  assert.equal(runElapsed(completed, now, 'ko'), '1시간 2분 3초');
+  assert.equal(actionsElapsed([completed], now, 'ko'), '1시간 2분 3초');
+});
 test('completed elapsed duration freezes at the final API status update', () => {
   const completed = run(1, 'completed', 'success', {
     run_started_at: '2026-10-30T00:00:00Z',

@@ -1,6 +1,7 @@
 import { debug, type DebugCycle } from '../shared/debug/debug';
 import {
   GitHubError,
+  githubErrorDetail,
   branchByName,
   branchesPage,
   closedPullsPage,
@@ -27,6 +28,7 @@ import {
   type HistoryFrontier,
 } from '../shared/model';
 import type { BranchSelections } from './BranchSelections';
+import type { Message } from '../shared/i18n/messages';
 import { branchName } from './branchName';
 
 type Meta = {
@@ -38,6 +40,7 @@ type Meta = {
 };
 export type HistoryRefresh = {
   error?: string;
+  errorMessage?: Message;
   retryAt?: number;
   // Set only when this refresh compared the repository with GitHub.
   repository?: 'changed' | 'unchanged';
@@ -50,16 +53,19 @@ export type HistorySnapshot = {
   refreshVersion: number;
   baseHead: string;
   refreshError: string;
-  refreshNotice: string;
+  refreshErrorMessage?: Message;
+  refreshNotice: Message | null;
   meta: Meta | null;
   base: string;
   reverse: boolean;
   discoveryError: string;
+  discoveryErrorMessage?: Message;
   discoveryRetryAt: number | null;
   commits: Commit[];
   branches: Branch[];
   busy: boolean;
   error: string;
+  errorMessage?: Message;
   retryAt: number | null;
   more: boolean;
   moreBranches: boolean;
@@ -70,17 +76,17 @@ export type HistorySnapshot = {
     scanned: number;
     busy: boolean;
     complete: boolean;
-    error: string;
+    error: Message | null;
     retryAt: number | null;
   };
-  branchSearch: { busy: boolean; error: string };
+  branchSearch: { busy: boolean; error: Message | null };
 };
 const empty = (): HistorySnapshot => ({
   repo: '',
   refreshVersion: 0,
   baseHead: '',
   refreshError: '',
-  refreshNotice: '',
+  refreshNotice: null,
   meta: null,
   base: '',
   reverse: false,
@@ -100,10 +106,10 @@ const empty = (): HistorySnapshot => ({
     scanned: 0,
     busy: false,
     complete: false,
-    error: '',
+    error: null,
     retryAt: null,
   },
-  branchSearch: { busy: false, error: '' },
+  branchSearch: { busy: false, error: null },
 });
 const accessFailure = (error: unknown) =>
   error instanceof GitHubError &&
@@ -187,7 +193,15 @@ export class History {
     return this.snapshot.busy && !this.started;
   }
   private publish(patch: Partial<HistorySnapshot> = {}) {
-    this.snapshot = { ...this.snapshot, ...patch };
+    this.snapshot = {
+      ...this.snapshot,
+      ...('error' in patch ? { errorMessage: undefined } : {}),
+      ...('refreshError' in patch ? { refreshErrorMessage: undefined } : {}),
+      ...('discoveryError' in patch
+        ? { discoveryErrorMessage: undefined }
+        : {}),
+      ...patch,
+    };
     this.snapshot.more = this.snapshot.frontiers.length > 0;
     this.snapshot.moreBranches = this.refsNext;
     for (const listener of this.listeners) listener();
@@ -216,7 +230,11 @@ export class History {
           !this.snapshot.error ||
           (retryAt || 0) > (this.snapshot.retryAt || 0)
         )
-          this.publish({ error: (error as Error).message, retryAt });
+          this.publish({
+            error: (error as Error).message,
+            errorMessage: githubErrorDetail(error),
+            retryAt,
+          });
       }
     } finally {
       if (this.controllers.delete(controller) && !controller.signal.aborted)
@@ -541,6 +559,7 @@ export class History {
       if (signal.aborted) return;
       this.publish({
         discoveryError: (error as Error).message,
+        discoveryErrorMessage: githubErrorDetail(error),
         discoveryRetryAt:
           error instanceof GitHubError ? error.retryAt || null : null,
       });
@@ -620,6 +639,9 @@ export class History {
     if (this.snapshot.retryAt && this.snapshot.retryAt > Date.now())
       return Promise.resolve({
         error: this.snapshot.error,
+        ...(this.snapshot.errorMessage
+          ? { errorMessage: this.snapshot.errorMessage }
+          : {}),
         retryAt: this.snapshot.retryAt,
       });
     if (!this.started) {
@@ -630,6 +652,9 @@ export class History {
             generation === this.generation
               ? {
                   error: this.snapshot.error || undefined,
+                  ...(this.snapshot.errorMessage
+                    ? { errorMessage: this.snapshot.errorMessage }
+                    : {}),
                   retryAt: this.snapshot.retryAt || undefined,
                 }
               : {},
@@ -646,6 +671,9 @@ export class History {
           generation === this.generation
             ? {
                 error: this.snapshot.error || undefined,
+                ...(this.snapshot.errorMessage
+                  ? { errorMessage: this.snapshot.errorMessage }
+                  : {}),
                 retryAt: this.snapshot.retryAt || undefined,
               }
             : {},
@@ -719,8 +747,7 @@ export class History {
       if (!complete) {
         this.publish({
           refreshError: '',
-          refreshNotice:
-            'Branch list is partial; deletion detection waits for all pages.',
+          refreshNotice: { key: 'branch.partialList' },
         });
         return { repository: 'changed' };
       }
@@ -793,9 +820,7 @@ export class History {
         baseHead: this.historyHead,
         ...(refsChanged ? { branches: refs } : {}),
         refreshError: '',
-        refreshNotice: base
-          ? ''
-          : 'Selected branch was deleted; showing cached history.',
+        refreshNotice: base ? null : { key: 'branch.deleted' },
       };
       const removed = [...previous.values()].filter(
         (ref) => !scan.refs.has(ref.name),
@@ -822,9 +847,7 @@ export class History {
             this.commits.delete(sha);
             this.sideCommits.delete(sha);
           }
-      } else if (base)
-        patch.refreshNotice =
-          'Some branch ancestry is not loaded; cached commits are retained.';
+      } else if (base) patch.refreshNotice = { key: 'branch.partialAncestry' };
       if (partial && base && !pinned && removed.length) {
         // Retire deleted paths even when another catalog head or parent is unknown.
         // Prior heads of surviving refs protect their cached history across gaps.
@@ -862,8 +885,16 @@ export class History {
       }
       const message = (error as Error).message,
         retryAt = error instanceof GitHubError ? error.retryAt : undefined;
-      this.publish({ refreshError: message });
-      return { error: message, retryAt };
+      const errorMessage = githubErrorDetail(error);
+      this.publish({
+        refreshError: message,
+        refreshErrorMessage: errorMessage,
+      });
+      return {
+        error: message,
+        ...(errorMessage ? { errorMessage } : {}),
+        retryAt,
+      };
     }
   }
   private async initialBase(
@@ -975,7 +1006,7 @@ export class History {
       base: name,
       baseHead: '',
       refreshError: '',
-      refreshNotice: '',
+      refreshNotice: null,
       commits: [],
       frontiers: [],
       pendingSources: [],
@@ -1007,6 +1038,7 @@ export class History {
       if (!controller.signal.aborted) {
         this.publish({
           error: (error as Error).message,
+          errorMessage: githubErrorDetail(error),
           retryAt: error instanceof GitHubError ? error.retryAt || null : null,
         });
         return this.generation;
@@ -1022,7 +1054,7 @@ export class History {
       reverse,
       baseHead: '',
       refreshError: '',
-      refreshNotice: '',
+      refreshNotice: null,
       commits: [],
       frontiers: [],
       pendingSources: [],
@@ -1088,7 +1120,7 @@ export class History {
       ranking: {
         ...this.snapshot.ranking,
         busy: true,
-        error: '',
+        error: null,
         retryAt: null,
       },
     });
@@ -1143,8 +1175,11 @@ export class History {
             ...this.snapshot.ranking,
             error:
               e instanceof GitHubError && e.status === 403 && !e.retryAt
-                ? 'Needs Pull requests: Read-only.'
-                : (e as Error).message,
+                ? { key: 'branch.rankingPermission' }
+                : (githubErrorDetail(e) ?? {
+                    key: 'branch.rankingError',
+                    params: { detail: (e as Error).message },
+                  }),
             retryAt: e instanceof GitHubError ? e.retryAt || null : null,
           },
         });
@@ -1162,7 +1197,7 @@ export class History {
     this.searchController?.abort();
     const controller = new AbortController();
     this.searchController = controller;
-    this.publish({ branchSearch: { busy: true, error: '' } });
+    this.publish({ branchSearch: { busy: true, error: null } });
     try {
       const refreshVersion = this.snapshot.refreshVersion;
       const ref = await branchByName(
@@ -1176,7 +1211,7 @@ export class History {
         this.publish({
           branchSearch: {
             busy: false,
-            error: 'No branch with that exact name.',
+            error: { key: 'branch.exactMissing' },
           },
         });
         return false;
@@ -1188,7 +1223,13 @@ export class History {
     } catch (e) {
       if (!controller.signal.aborted)
         this.publish({
-          branchSearch: { busy: false, error: (e as Error).message },
+          branchSearch: {
+            busy: false,
+            error: githubErrorDetail(e) ?? {
+              key: 'branch.searchError',
+              params: { detail: (e as Error).message },
+            },
+          },
         });
       return false;
     } finally {

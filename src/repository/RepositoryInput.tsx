@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useI18n } from '../shared/i18n/I18nProvider';
 import { lowercaseField } from './repoInput';
 import { lowercaseRepoInput } from '../shared/model';
 import {
@@ -38,6 +39,7 @@ export function RepositoryInput({
   owners,
   popupOpen,
 }: Props) {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null),
     form = useRef<HTMLFormElement>(null),
     listId = useId();
@@ -142,7 +144,7 @@ export function RepositoryInput({
       <div className="repo-input">
         <input
           ref={input}
-          aria-label="GitHub repository"
+          aria-label={t('repository.input')}
           role="combobox"
           aria-autocomplete="list"
           aria-haspopup={ownerPicker.showing ? 'dialog' : 'grid'}
@@ -161,7 +163,7 @@ export function RepositoryInput({
           autoCorrect="off"
           spellCheck={false}
           value={value}
-          placeholder="owner or owner/repo"
+          placeholder={t('repository.placeholder')}
           onFocus={() => {
             setOpen(true);
             setActive(null);
@@ -214,8 +216,8 @@ export function RepositoryInput({
           <button
             type="button"
             className="clear-repo"
-            aria-label="Clear repository"
-            title="Clear repository"
+            aria-label={t('repository.clear')}
+            title={t('repository.clear')}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
               onChange('');
@@ -270,7 +272,7 @@ export function RepositoryInput({
             <div
               id={listId}
               role="grid"
-              aria-label="Recent repositories"
+              aria-label={t('repository.recent')}
               className="recent-grid"
             >
               {matches.map((entry, index) => (
@@ -307,8 +309,12 @@ export function RepositoryInput({
                     <button
                       type="button"
                       className="recent-remove"
-                      aria-label={`Remove ${entry.repository} from history`}
-                      title={`Remove ${entry.repository} from history`}
+                      aria-label={t('repository.removeRecent', {
+                        repository: entry.repository,
+                      })}
+                      title={t('repository.removeRecent', {
+                        repository: entry.repository,
+                      })}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={() => {
                         recent.remove(entry.repository);
@@ -332,7 +338,7 @@ export function RepositoryInput({
                 input.current?.focus({ preventScroll: true });
               }}
             >
-              Clear history
+              {t('repository.clearRecent')}
             </button>
           </div>
         )}
@@ -340,8 +346,8 @@ export function RepositoryInput({
       <button
         type="submit"
         className="primary explore-button"
-        aria-label="Explore repository"
-        title="Explore repository"
+        aria-label={t('repository.explore')}
+        title={t('repository.explore')}
       >
         <svg
           width="18"

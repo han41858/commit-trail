@@ -1,5 +1,8 @@
 import type { RefObject } from 'react';
 import { PopupBackdrop } from '../shared/ui/PopupBackdrop';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatNumber } from '../shared/i18n/format';
+import { formatMessage, type Message } from '../shared/i18n/messages';
 import { TokenPermissions } from './TokenPermissions';
 
 export function AccessTokenPanel({
@@ -20,13 +23,14 @@ export function AccessTokenPanel({
   appliedToken: string;
   token: string;
   revision: number;
-  storageError: string;
+  storageError: Message | null;
   onTokenChange: (token: string) => void;
   onApply: () => void;
   onRemove: () => void;
   onClose: () => void;
   onCreate: () => void;
 }) {
+  const { language, t } = useI18n();
   return (
     <PopupBackdrop
       className="auth-backdrop popup-backdrop-centered"
@@ -35,17 +39,22 @@ export function AccessTokenPanel({
       <section
         className="auth floating-panel"
         ref={panelRef}
-        aria-label="GitHub access token"
+        aria-label={t('token.title')}
       >
         <button
           className="close"
-          aria-label="Close access token"
+          aria-label={t('token.close')}
           onClick={onClose}
         >
           ×
         </button>
-        <h2>GitHub access token</h2>
-        <p>60 requests/hour · 5,000 with a token</p>
+        <h2>{t('token.title')}</h2>
+        <p>
+          {t('token.requestLimit', {
+            anonymous: formatNumber(language, 60),
+            authenticated: formatNumber(language, 5000),
+          })}
+        </p>
         <TokenPermissions
           repo={repository}
           token={appliedToken}
@@ -54,13 +63,13 @@ export function AccessTokenPanel({
         />
         <a
           className="create-token primary"
-          aria-label="Create a fine-grained GitHub token"
+          aria-label={t('token.createFineGrained')}
           onClick={onCreate}
           href="https://github.com/settings/personal-access-tokens/new?name=Commit%20Trail&amp;contents=read&amp;pull_requests=read&amp;actions=read"
           target="_blank"
           rel="noreferrer"
         >
-          Create token
+          {t('token.create')}
           <svg
             width="14"
             height="14"
@@ -82,21 +91,23 @@ export function AccessTokenPanel({
           }}
         >
           <input
-            aria-label="Access token"
+            aria-label={t('app.accessToken')}
             type="password"
             autoComplete="off"
             value={token}
             onChange={(e) => onTokenChange(e.target.value)}
-            placeholder="Paste your token"
+            placeholder={t('token.paste')}
           />
           <button className="primary" type="submit">
-            Apply token
+            {t('token.apply')}
           </button>
         </form>
-        <small>Saved in this browser until you remove it.</small>
-        {storageError && <p role="alert">{storageError}</p>}
+        <small>{t('token.saved')}</small>
+        {storageError && (
+          <p role="alert">{formatMessage(language, storageError)}</p>
+        )}
         <button className="remove-token" onClick={onRemove}>
-          Remove token & clear history
+          {t('token.remove')}
         </button>
       </section>
     </PopupBackdrop>

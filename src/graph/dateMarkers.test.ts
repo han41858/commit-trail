@@ -64,6 +64,14 @@ for (const locale of ['ko-KR', 'en-US', 'en-GB', 'ja-JP', 'de-DE'])
     );
   });
 
+test('changing the interface language changes labels but keeps the local date anchors', () => {
+  const en = dateMarkers(simple, spine(simple), 'en');
+  const ko = dateMarkers(simple, spine(simple), 'ko');
+  assert.deepEqual(identity(ko), identity(en));
+  assert.equal(ko.at(-1)?.label, '2026년 11월 3일');
+  assert.notEqual(ko.at(-1)?.label, en.at(-1)?.label);
+});
+
 test('one anchor represents each loaded date without inventing empty days', () => {
   const commits = [
     c('seventh', '2026-11-07', 'late'),

@@ -1,3 +1,4 @@
+import { formatMessage } from '../shared/i18n/messages';
 import {
   memo,
   useCallback,
@@ -51,13 +52,27 @@ export function MonitorStatus({
     state.commits.length === 1 ? 'status.oneCommit' : 'status.commits',
     { count },
   );
-  const metadataError = Object.values(extras.errors).join(' · ');
+  const metadataError = Object.values(extras.errors)
+    .map((error) => formatMessage(language, error))
+    .join(' · ');
   const error = state.error
-    ? t('app.repositoryError', { detail: state.error })
+    ? t('app.repositoryError', {
+        detail: state.errorMessage
+          ? formatMessage(language, state.errorMessage)
+          : state.error,
+      })
     : state.refreshError
-      ? t('refresh.failureDetail', { detail: state.refreshError })
+      ? t('refresh.failureDetail', {
+          detail: state.refreshErrorMessage
+            ? formatMessage(language, state.refreshErrorMessage)
+            : state.refreshError,
+        })
       : state.discoveryError
-        ? t('monitor.discoveryFailed', { detail: state.discoveryError })
+        ? t('monitor.discoveryFailed', {
+            detail: state.discoveryErrorMessage
+              ? formatMessage(language, state.discoveryErrorMessage)
+              : state.discoveryError,
+          })
         : metadataError
           ? t('monitor.metadataFailed', { detail: metadataError })
           : '';

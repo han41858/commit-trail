@@ -4,6 +4,7 @@ import { History } from './history';
 import { CommitInfoStore } from './CommitInfoStore';
 import { layout, ROW, type Commit } from '../shared/model';
 import { visibleHistorySources } from '../graph/graphView';
+import { formatMessage } from '../shared/i18n/messages';
 const commit = (sha: string, ...parents: string[]): Commit => ({
   sha,
   parents: parents.map((sha) => ({ sha })),
@@ -413,14 +414,28 @@ test('branch state requests bypass the browser HTTP cache', async () => {
         return response([ref('main', 'm')]);
       if (url.pathname.endsWith('/activity')) return response([]);
       if (url.pathname.endsWith('/commits')) return response([commit('m')]);
+      if (url.pathname.endsWith('/branches/missing'))
+        return new Response(null, { status: 404 });
       return response({ default_branch: 'main', stargazers_count: 0 });
     };
     await history.open('a/b');
     await history.refresh();
     assert.equal(modes.get('/repos/a/b/branches?1'), 'no-cache');
     assert.equal(modes.get('/repos/a/b/commits?1'), undefined);
-    await history.findBranch('missing');
+    assert.equal(await history.findBranch('missing'), false);
     assert.equal(modes.get('/repos/a/b/branches/missing?'), 'no-cache');
+    const notice = history.getSnapshot().branchSearch.error;
+    assert.deepEqual(notice, { key: 'branch.exactMissing' });
+    assert.ok(notice);
+    assert.equal(
+      formatMessage('en', notice),
+      'No branch with that exact name.',
+    );
+    assert.equal(
+      formatMessage('ko', notice),
+      '이름이 정확히 일치하는 브랜치가 없습니다.',
+    );
+    assert.equal(history.getSnapshot().base, 'main');
   } finally {
     history.cancel();
     globalThis.fetch = original;
@@ -2469,10 +2484,9 @@ test('PR ranking permission denial names the missing permission and keeps the gr
     const h = new History();
     await h.open('a/b', 'token');
     await h.loadRecommendations();
-    assert.equal(
-      h.getSnapshot().ranking.error,
-      'Needs Pull requests: Read-only.',
-    );
+    assert.deepEqual(h.getSnapshot().ranking.error, {
+      key: 'branch.rankingPermission',
+    });
     assert.equal(h.getSnapshot().error, '');
     assert.equal(h.getSnapshot().commits.length, 1);
   } finally {
@@ -2683,7 +2697,9 @@ test('a deleted selected branch stops HEAD fetching and retains cached history w
       assert.equal(histories(requests).length, count);
       assert.equal(h.getSnapshot().baseHead, 'm');
       assert.ok(!h.getSnapshot().branches.some((ref) => ref.name === 'main'));
-      assert.match(h.getSnapshot().refreshNotice, /deleted/);
+      assert.deepEqual(h.getSnapshot().refreshNotice, {
+        key: 'branch.deleted',
+      });
       assert.ok(h.getSnapshot().commits.some((c) => c.sha === 'm'));
     },
   );

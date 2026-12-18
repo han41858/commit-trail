@@ -39,7 +39,11 @@ export function AppStatus({
       {state.discoveryError && (
         <button
           className="discovery-retry"
-          title={state.discoveryError}
+          title={
+            state.discoveryErrorMessage
+              ? formatMessage(language, state.discoveryErrorMessage)
+              : state.discoveryError
+          }
           aria-label={t('status.retryDiscovery')}
           disabled={state.busy || !!state.error || discoverySeconds > 0}
           onClick={onRetryDiscovery}
@@ -82,7 +86,9 @@ export function AppStatus({
       {Object.keys(extras.errors).length > 0 && (
         <span
           className="metadata-error"
-          title={Object.values(extras.errors).join(' · ')}
+          title={Object.values(extras.errors)
+            .map((error) => formatMessage(language, error))
+            .join(' · ')}
         >
           {t('status.metadataUnavailable')}
         </span>

@@ -1,6 +1,7 @@
 import type { Branch, Commit } from '../model';
 import type { ClosedPull } from '../../repository/recommendations';
 import { debug, type DebugCycle } from '../debug/debug';
+import { formatMessage, type Message } from '../i18n/messages';
 import { requestActivity } from './requestActivity';
 export type BranchActivity = {
   ref: string;
@@ -12,9 +13,27 @@ export class GitHubError extends Error {
     message: string,
     readonly status: number,
     readonly retryAt?: number,
+    readonly detail?: Message,
   ) {
     super(message);
   }
+}
+export class GitHubConnectionError extends Error {
+  readonly detail = { key: 'github.connection' } as const;
+
+  constructor() {
+    super(formatMessage('en', { key: 'github.connection' }));
+  }
+}
+
+export function githubErrorDetail(error: unknown): Message | undefined {
+  return error instanceof GitHubError || error instanceof GitHubConnectionError
+    ? error.detail
+    : undefined;
+}
+
+function responseError(status: number, detail: Message, retryAt?: number) {
+  return new GitHubError(formatMessage('en', detail), status, retryAt, detail);
 }
 export type GitHubPage<T> = {
   data: T;
@@ -57,9 +76,7 @@ export async function github<T>(
       });
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new Error(
-        'Could not reach GitHub. Check your connection and retry.',
-      );
+      throw new GitHubConnectionError();
     }
     probe?.response(r);
     if (r.status === 304 && cached) return cached;
@@ -94,30 +111,26 @@ export async function github<T>(
             : remaining === '0' && reset > Date.now()
               ? reset
               : Date.now() + 60000;
-          const time = new Date(retryAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-          throw new GitHubError(
-            `GitHub API rate limit reached. Retry after ${time}.${!token ? ' An access token raises the usual hourly limit.' : ''}`,
+          throw responseError(
             r.status,
+            {
+              key: token ? 'github.rateLimit' : 'github.anonymousRateLimit',
+              params: { retryAt },
+            },
             retryAt,
           );
         }
-        throw new GitHubError(
-          'GitHub denied access. Check repository access and token permissions.',
-          r.status,
-        );
+        throw responseError(r.status, { key: 'github.denied' });
       }
-      throw new GitHubError(
-        r.status === 401
-          ? 'The token is invalid or expired.'
-          : r.status === 404
-            ? 'Repository not found, or your token does not have access.'
-            : r.status === 409
-              ? 'This repository has no commits.'
-              : `GitHub request failed (${r.status}). Please retry.`,
+      throw responseError(
         r.status,
+        r.status === 401
+          ? { key: 'github.invalidToken' }
+          : r.status === 404
+            ? { key: 'github.repositoryNotFound' }
+            : r.status === 409
+              ? { key: 'github.emptyRepository' }
+              : { key: 'github.requestFailed', params: { status: r.status } },
       );
     }
     const link = r.headers.get('Link') || '';

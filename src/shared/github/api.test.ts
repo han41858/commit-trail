@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { github, commitsPage, branchesPage } from './api';
+import {
+  github,
+  commitsPage,
+  branchesPage,
+  githubErrorDetail,
+  GitHubConnectionError,
+} from './api';
+import { formatMessage } from '../i18n/messages';
 import { requestActivity } from './requestActivity';
 test('pagination uses 100 commits and encoded branch; token only sent to GitHub', async () => {
   const original = globalThis.fetch;
@@ -48,7 +55,14 @@ test('branch pagination and unauthenticated request', async () => {
 test('API errors are safe, distinct and retryable', async () => {
   const original = globalThis.fetch;
   try {
-    for (const status of [401, 403, 404, 409, 429, 500]) {
+    for (const [status, key] of [
+      [401, 'github.invalidToken'],
+      [403, 'github.denied'],
+      [404, 'github.repositoryNotFound'],
+      [409, 'github.emptyRepository'],
+      [429, 'github.rateLimit'],
+      [500, 'github.requestFailed'],
+    ] as const) {
       globalThis.fetch = async () =>
         new Response('sensitive response', { status });
       await assert.rejects(
@@ -56,7 +70,8 @@ test('API errors are safe, distinct and retryable', async () => {
         (e) =>
           e instanceof Error &&
           !e.message.includes('sensitive') &&
-          !e.message.includes('secret'),
+          !e.message.includes('secret') &&
+          githubErrorDetail(e)?.key === key,
       );
     }
     globalThis.fetch = async () => new Response('[]');
@@ -71,7 +86,12 @@ test('network and cancellation errors', async () => {
     globalThis.fetch = async () => {
       throw new TypeError('network');
     };
-    await assert.rejects(github('/repos/a/b', ''), /Could not reach/);
+    await assert.rejects(github('/repos/a/b', ''), (error) => {
+      assert.ok(error instanceof GitHubConnectionError);
+      assert.match(error.message, /Could not reach/);
+      assert.match(formatMessage('ko', error.detail), /연결하지 못했습니다/);
+      return true;
+    });
     const controller = new AbortController();
     controller.abort();
     await assert.rejects(github('/repos/a/b', '', controller.signal));
@@ -95,14 +115,28 @@ test('primary and secondary rate limits include a retry deadline; permission err
           },
         },
       );
-    await assert.rejects(
-      github('/repos/a/b', ''),
-      (e: any) =>
+    await assert.rejects(github('/repos/a/b', ''), (e: any) => {
+      const detail = githubErrorDetail(e);
+      assert.deepEqual(detail, {
+        key: 'github.anonymousRateLimit',
+        params: { retryAt: reset * 1000 },
+      });
+      if (!detail) return false;
+      const time = new Intl.DateTimeFormat('ko', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).format(reset * 1000);
+      assert.ok(formatMessage('ko', detail).includes(time));
+      assert.doesNotMatch(formatMessage('ko', detail), /오전|오후/);
+      assert.doesNotMatch(formatMessage('en', detail), /\b[AP]M\b/);
+      return (
         e.retryAt === reset * 1000 &&
         e.message.includes('rate limit') &&
         !e.message.includes('sensitive') &&
-        e.message.includes('access token'),
-    );
+        e.message.includes('access token')
+      );
+    });
     const before = Date.now();
     globalThis.fetch = async () =>
       new Response('{}', { status: 429, headers: { 'Retry-After': '120' } });

@@ -93,7 +93,8 @@ for (const { name, next, storageFails } of [
       'reload',
       'reconcile',
     ]);
-    if (storageFails) assert.match(error, /Could not remove the saved token/);
-    else assert.equal(error, '');
+    if (storageFails)
+      assert.deepEqual(error, { key: 'token.storageRemoveFailed' });
+    else assert.equal(error, null);
   });
 }

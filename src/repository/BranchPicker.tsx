@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatNumber } from '../shared/i18n/format';
+import { formatMessage } from '../shared/i18n/messages';
 import { History, type HistorySnapshot } from './history';
 import {
   useRetryCountdown,
@@ -8,6 +11,7 @@ import {
   mergedCount,
   preferredBranch,
   recommendBranches,
+  RECOMMENDATION_LIMIT,
 } from './recommendations';
 
 export function BranchPicker({
@@ -19,6 +23,8 @@ export function BranchPicker({
   state: HistorySnapshot;
   onPicked: (name: string) => void;
 }) {
+  const { language, t } = useI18n();
+  const searchLimit = 50;
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState('');
   const container = useRef<HTMLDivElement>(null);
@@ -61,7 +67,7 @@ export function BranchPicker({
   const matches = state.branches
     .filter((b) => b.name.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const shown = search ? matches.slice(0, 50) : recommended;
+  const shown = search ? matches.slice(0, searchLimit) : recommended;
   function choose(name: string) {
     setOpen(false);
     if (name === state.base) return;
@@ -84,20 +90,20 @@ export function BranchPicker({
       <button
         id="base-branch"
         className="branch-trigger"
-        aria-label="Branch"
+        aria-label={t('branch.label')}
         aria-expanded={open}
         aria-controls="branch-menu"
         disabled={!state.branches.length}
         onClick={() => setOpen(!open)}
       >
-        <span>{state.base || 'Branch'}</span>
+        <span>{state.base || t('branch.label')}</span>
         <span aria-hidden="true">⌄</span>
       </button>
       {open && (
         <section
           className="branch-menu floating-panel"
           id="branch-menu"
-          aria-label="Choose branch"
+          aria-label={t('branch.choose')}
         >
           <form
             onSubmit={(e) => {
@@ -107,29 +113,39 @@ export function BranchPicker({
           >
             <input
               autoFocus
-              aria-label="Search all branches"
-              placeholder="Search or enter any branch name"
+              aria-label={t('branch.search')}
+              placeholder={t('branch.searchPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             {search && (
               <button disabled={state.branchSearch.busy} type="submit">
-                {state.branchSearch.busy ? 'Finding…' : 'Find exact branch'}
+                {t(
+                  state.branchSearch.busy
+                    ? 'branch.finding'
+                    : 'branch.findExact',
+                )}
               </button>
             )}
           </form>
           <div className="branch-heading">
-            {search ? 'Matching branches' : 'Recommended · up to 30'}
+            {search
+              ? t('branch.matching')
+              : t('branch.recommended', {
+                  count: formatNumber(language, RECOMMENDATION_LIMIT),
+                })}
           </div>
           {!search && (
             <div className="ranking-status" aria-live="polite">
               {state.ranking.busy
-                ? 'Counting merged PRs…'
+                ? t('branch.counting')
                 : state.ranking.error
-                  ? `PR ranking unavailable. ${state.ranking.error}`
+                  ? formatMessage(language, state.ranking.error)
                   : state.ranking.complete
-                    ? 'Merged PRs in the last 90 days'
-                    : `Partial counts · ${state.ranking.scanned.toLocaleString()} closed PRs checked`}
+                    ? t('branch.recentMerges')
+                    : t('branch.partialCount', {
+                        count: formatNumber(language, state.ranking.scanned),
+                      })}
             </div>
           )}
           <div className="branch-options">
@@ -139,37 +155,44 @@ export function BranchPicker({
                 <button
                   key={b.name}
                   className="branch-option"
-                  aria-label={`Use branch ${b.name}`}
+                  aria-label={t('branch.use', { branch: b.name })}
                   aria-pressed={state.base === b.name}
                   onClick={() => choose(b.name)}
                 >
                   <span className="branch-name">{b.name}</span>
                   <span className="branch-badges">
-                    {b.name === preferred && <small>Preferred</small>}
+                    {b.name === preferred && (
+                      <small>{t('branch.preferred')}</small>
+                    )}
                     <small>
                       {state.ranking.complete
-                        ? `${count} merged`
+                        ? t('branch.mergedCount', {
+                            count: formatNumber(language, count),
+                          })
                         : count
-                          ? `${count}+ merged`
+                          ? t('branch.partialMergedCount', {
+                              count: formatNumber(language, count),
+                            })
                           : '—'}
                     </small>
                   </span>
                 </button>
               );
             })}
-            {shown.length === 0 && (
-              <p>No loaded matches. Enter an exact name to find any branch.</p>
-            )}
+            {shown.length === 0 && <p>{t('branch.noMatches')}</p>}
           </div>
           {search && (
             <small className="search-hint">
-              Exact-name lookup includes branches outside this list.
-              {matches.length > 50 ? ' Showing the first 50 matches.' : ''}
+              {matches.length > searchLimit
+                ? t('branch.cappedSearchHint', {
+                    count: formatNumber(language, searchLimit),
+                  })
+                : t('branch.searchHint')}
             </small>
           )}
           {state.branchSearch.error && (
             <p className="branch-search-error" role="status">
-              {state.branchSearch.error}
+              {formatMessage(language, state.branchSearch.error)}
             </p>
           )}
           <div className="branch-actions">
@@ -179,10 +202,10 @@ export function BranchPicker({
                 onClick={() => void history.loadRecommendations()}
               >
                 {retrySeconds
-                  ? retryLabel(retrySeconds)
+                  ? retryLabel(retrySeconds, language)
                   : state.ranking.error
-                    ? 'Retry PR ranking'
-                    : 'Continue PR ranking'}
+                    ? t('branch.retryRanking')
+                    : t('branch.continueRanking')}
               </button>
             )}
             {state.moreBranches && (
@@ -190,7 +213,7 @@ export function BranchPicker({
                 disabled={state.busy}
                 onClick={() => void history.loadBranches()}
               >
-                More branch names
+                {t('branch.loadMore')}
               </button>
             )}
           </div>

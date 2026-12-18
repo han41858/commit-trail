@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatMessage } from '../shared/i18n/messages';
 import {
   checkTokenAccess,
   tokenFeatures,
@@ -14,14 +16,14 @@ const permissions = [...tokenFeatures].sort((a, b) =>
   a.permission.localeCompare(b.permission),
 );
 
-const labels: Record<AccessStatus, string> = {
-  unchecked: 'Not checked',
-  available: 'Available',
-  denied: 'Access blocked',
-  invalid: 'Invalid token',
-  limited: 'Rate limited',
-  unknown: 'Not verified',
-};
+const labels = {
+  unchecked: 'token.unchecked',
+  available: 'token.available',
+  denied: 'token.denied',
+  invalid: 'token.invalid',
+  limited: 'token.limited',
+  unknown: 'token.unknown',
+} as const satisfies Record<AccessStatus, string>;
 const icons: Record<AccessStatus, string> = {
   unchecked: '—',
   available: '✅',
@@ -41,6 +43,7 @@ export function TokenPermissions({
   pending: boolean;
   revision: number;
 }) {
+  const { language, t } = useI18n();
   const [report, setReport] = useState(uncheckedAccess),
     [busy, setBusy] = useState(false),
     [attempt, setAttempt] = useState(0);
@@ -61,7 +64,7 @@ export function TokenPermissions({
         if (!controller.signal.aborted)
           setReport({
             ...uncheckedAccess(),
-            message: 'Could not verify access. Please retry.',
+            message: { key: 'token.verifyFailed' },
           });
       })
       .finally(() => {
@@ -70,26 +73,28 @@ export function TokenPermissions({
     return () => controller.abort();
   }, [repo, token, pending, revision, attempt]);
   const message = pending
-    ? 'Apply to check this token.'
+    ? t('token.applyPending')
     : !token
-      ? 'Apply a token to check access.'
+      ? t('token.applyToCheck')
       : !repo
-        ? 'Choose a repository to check access.'
-        : report.message;
+        ? t('token.chooseRepository')
+        : report.message && formatMessage(language, report.message);
   return (
     <section
       className="token-access"
-      aria-label="Token permissions"
+      aria-label={t('token.permissionsLabel')}
       aria-busy={busy}
     >
       <div className="token-access-heading">
-        <h3>Permissions</h3>
+        <h3>{t('token.permissions')}</h3>
         <button
           type="button"
           disabled={!token || pending || busy || retrySeconds > 0}
           onClick={() => setAttempt((value) => value + 1)}
         >
-          {retrySeconds ? retryLabel(retrySeconds) : 'Recheck'}
+          {retrySeconds
+            ? retryLabel(retrySeconds, language)
+            : t('token.recheck')}
         </button>
       </div>
       {message && (
@@ -97,12 +102,15 @@ export function TokenPermissions({
           {message}
         </p>
       )}
-      <table className="token-permissions" aria-label="Token permission access">
+      <table
+        className="token-permissions"
+        aria-label={t('token.permissionAccess')}
+      >
         <thead>
           <tr>
-            <th scope="col">Permission</th>
-            <th scope="col">Used for</th>
-            <th scope="col">Check</th>
+            <th scope="col">{t('token.permission')}</th>
+            <th scope="col">{t('token.usedFor')}</th>
+            <th scope="col">{t('token.check')}</th>
           </tr>
         </thead>
         <tbody>
@@ -112,22 +120,26 @@ export function TokenPermissions({
               <tr key={feature.key}>
                 <th scope="row">
                   {feature.permission}
-                  <small>Read-only</small>
+                  <small>{t('token.readOnly')}</small>
                 </th>
-                <td>{feature.description}</td>
+                <td>{t(feature.description)}</td>
                 <td>
                   {busy ? (
                     <span
                       className="loading-spinner"
                       role="status"
-                      aria-label="Checking access"
+                      aria-label={t('token.checkingAccess')}
                     />
                   ) : (
                     <span
                       className={`permission-state permission-${check.status}`}
                       role="img"
-                      aria-label={labels[check.status]}
-                      title={check.message || labels[check.status]}
+                      aria-label={t(labels[check.status])}
+                      title={
+                        check.message
+                          ? formatMessage(language, check.message)
+                          : t(labels[check.status])
+                      }
                     >
                       {icons[check.status]}
                     </span>

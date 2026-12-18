@@ -7,8 +7,8 @@
 - `commitTime()`은 유효한 커미터 시각을 우선하고, 없거나 잘못됐으면 유효한 작성자 시각을 사용한다.
   유효한 시각이 없는 커밋은 날짜 구분선 계산에서 제외한다.
 - 브라우저 현지 시간대의 연·월·일로 그룹을 정한다. 로캘은 표시 형식에만 영향을 준다.
-- 월 경계는 `Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'long', day: 'numeric' })`로 앵커의 실제 전체 날짜를 표시한다. 한국어에서는 `2026년 11월 3일`처럼 일 경계의 `4일`과 같은 지역 표기 관례를 따른다. 앵커는 반드시 매월 1일에 있는 것이 아니다.
-- 일 경계는 `Intl.DateTimeFormat(undefined, { day: 'numeric' })`로 일자만 표시한다. 숫자를 두 자리로 고정하거나 구두점을 직접 조합하지 않는다.
+- 월 경계는 `Intl.DateTimeFormat(language, { year: 'numeric', month: 'long', day: 'numeric' })`로 앵커의 실제 전체 날짜를 표시한다. 한국어에서는 `2026년 11월 3일`처럼 일 경계의 `4일`과 같은 지역 표기 관례를 따른다. 앵커는 반드시 매월 1일에 있는 것이 아니다.
+- 일 경계는 `Intl.DateTimeFormat(language, { day: 'numeric' })`로 일자만 표시한다. 숫자를 두 자리로 고정하거나 구두점을 직접 조합하지 않는다.
 
 ## 경계 확인과 앵커
 
@@ -38,4 +38,4 @@
 
 ## 구현 위치
 
-`src/graph/dateMarkers.ts`는 월·일의 공통 경계를 확인하고 로캘에 맞는 레이블을 계산한다. `src/graph/monthMarkers.ts`의 기존 월별 API와 회귀 테스트도 같은 앵커 계산을 사용한다. 날짜 포매터는 재사용하고 `Graph.tsx`에서 마커를 메모하므로 Hover 애니메이션 프레임마다 포매터를 만들거나 날짜 그룹을 다시 계산하지 않는다. `graphCanvas.ts`는 계산된 마커의 유형에 맞춰 그리기만 담당한다.
+`src/graph/dateMarkers.ts`는 월·일의 공통 경계를 확인하고 로캘에 맞는 레이블을 계산한다. `src/graph/monthMarkers.ts`의 기존 월별 API와 회귀 테스트도 같은 앵커 계산을 사용한다. 레이블은 설정의 UI 언어를 따르고, 앵커는 언어와 무관하게 브라우저 현지 시간대로 계산한다. 날짜 포매터는 재사용하고 `Graph.tsx`에서 마커를 메모하므로 Hover 애니메이션 프레임마다 포매터를 만들거나 날짜 그룹을 다시 계산하지 않는다. `graphCanvas.ts`는 계산된 마커의 유형에 맞춰 그리기만 담당한다.

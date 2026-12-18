@@ -1,3 +1,7 @@
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatDateTime, formatNumber } from '../shared/i18n/format';
+import { formatMessage } from '../shared/i18n/messages';
+import { commitInfoErrorSection } from '../repository/CommitInfoStore';
 import type { InfoSnapshot } from '../repository/CommitInfoStore';
 import { useEffect, useState } from 'react';
 import {
@@ -12,10 +16,6 @@ import { ActionStatusIcon } from './ActionStatusIcon';
 import { watchActionsElapsed } from './actionsElapsedClock';
 const link = (url: string) =>
   url.startsWith('https://github.com/') ? url : '#';
-const date = (value?: string | null) =>
-  value && Number.isFinite(Date.parse(value))
-    ? new Date(value).toLocaleString()
-    : null;
 export function CommitExtras({
   sha,
   info,
@@ -23,6 +23,10 @@ export function CommitExtras({
   sha: string;
   info: InfoSnapshot;
 }) {
+  const { language, t } = useI18n();
+  const number = (value: number) => formatNumber(language, value);
+  const percent = (value: number) =>
+    formatNumber(language, Math.floor(value * 100) / 100, { style: 'percent' });
   const data = info.bySha.get(sha),
     summary = data?.actions;
   const [now, setNow] = useState(() => Date.now());
@@ -34,11 +38,11 @@ export function CommitExtras({
     if (!ticking) return;
     return watchActionsElapsed(setNow);
   }, [ticking]);
-  const elapsed = actionsElapsed(data?.runs || [], now);
+  const elapsed = actionsElapsed(data?.runs || [], now, language);
   return (
     <div className="commit-extras">
       {!!data?.tags.length && (
-        <section className="version-row" aria-label="Git tags">
+        <section className="version-row" aria-label={t('graph.tags')}>
           <span className="version-icon" aria-hidden="true">
             🏷️
           </span>
@@ -57,17 +61,28 @@ export function CommitExtras({
         </section>
       )}
       {!!data?.releases.length && (
-        <section aria-label="GitHub releases">
+        <section aria-label={t('graph.releases')}>
           {data.releases.map((release) => {
             const name = release.name?.trim() || release.tag_name,
               meta = [
                 name !== release.tag_name ? release.tag_name : '',
                 release.draft
-                  ? 'Draft'
+                  ? t('graph.releaseDraft')
                   : release.prerelease
-                    ? 'Pre-release'
+                    ? t('graph.prerelease')
                     : '',
-                date(release.published_at),
+                release.published_at &&
+                Number.isFinite(Date.parse(release.published_at))
+                  ? formatDateTime(language, new Date(release.published_at), {
+                      year: 'numeric',
+                      month: 'numeric',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                      hourCycle: 'h23',
+                    })
+                  : '',
               ]
                 .filter(Boolean)
                 .join(' · ');
@@ -96,20 +111,27 @@ export function CommitExtras({
           Actions
           {summary &&
             ['running', 'queued'].includes(summary.state) &&
-            summary.ratio !== null && (
+            summary.ratio !== null &&
+            summary.total !== null && (
               <span
                 className="actions-job-summary"
-                aria-label={`${summary.done} of ${summary.total} jobs completed`}
+                aria-label={t('graph.jobsCompleted', {
+                  done: number(summary.done ?? 0),
+                  total: number(summary.total),
+                })}
               >
-                {summary.done}/{summary.total} jobs (
-                {Math.floor(summary.ratio * 100)}%)
+                {t('graph.jobsRatio', {
+                  done: number(summary.done ?? 0),
+                  total: number(summary.total),
+                })}{' '}
+                ({percent(summary.ratio)})
               </span>
             )}
           {elapsed && (
             <span
               className="actions-elapsed"
-              aria-label={`Total Actions elapsed time: ${elapsed}`}
-              title="Total Actions elapsed time"
+              aria-label={t('graph.totalElapsedValue', { elapsed })}
+              title={t('graph.totalElapsed')}
             >
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <circle cx="8" cy="8" r="6" />
@@ -121,13 +143,16 @@ export function CommitExtras({
         </h3>
         {data?.runs.map((run) => {
           const jobs = completedJobCount(run, info.jobs),
-            status = runStatus(run),
-            name = run.name || `Workflow ${run.workflow_id}`,
-            duration = runElapsed(run, now) || '—',
-            runAttempt = attempt(run),
+            status = runStatus(run, language),
+            name = run.name || t('graph.workflowId', { id: run.workflow_id }),
+            duration = runElapsed(run, now, language) || '—',
+            runAttempt = number(attempt(run)),
             jobLabel = jobs
-              ? `${jobs.completed} of ${jobs.total} jobs completed`
-              : 'Job counts not confirmed';
+              ? t('graph.jobsCompleted', {
+                  done: number(jobs.completed),
+                  total: number(jobs.total),
+                })
+              : t('graph.unconfirmedJobs');
           return (
             <div className="run-info" key={run.id}>
               <div className="run-heading">
@@ -146,15 +171,20 @@ export function CommitExtras({
                     aria-label={jobLabel}
                     title={jobLabel}
                   >
-                    {jobs ? `${jobs.completed}/${jobs.total}` : '?/?'}
+                    {jobs
+                      ? `${number(jobs.completed)}/${number(jobs.total)}`
+                      : '?/?'}
                   </span>
                 )}
               </div>
               <small
                 className="run-elapsed"
-                title={`Elapsed ${duration} · Attempt ${runAttempt}`}
+                title={t('graph.elapsedAttempt', {
+                  duration,
+                  attempt: runAttempt,
+                })}
               >
-                {duration} · Attempt {runAttempt}
+                {duration} · {t('graph.attempt', { attempt: runAttempt })}
               </small>
             </div>
           );
@@ -162,16 +192,16 @@ export function CommitExtras({
         {!data?.runs.length && !info.errors.actions && (
           <p className="metadata-note">
             {info.checked.has(sha)
-              ? 'No retained runs returned for this commit.'
+              ? t('graph.noRuns')
               : info.busy
-                ? 'Checking Actions…'
-                : 'Actions history not fully checked.'}
+                ? t('graph.checkingActions')
+                : t('graph.incompleteActions')}
           </p>
         )}
       </section>
       {Object.entries(info.errors).map(([kind, error]) => (
         <p className="metadata-error" key={kind}>
-          {kind}: {error}
+          {t(commitInfoErrorSection(kind))}: {formatMessage(language, error)}
         </p>
       ))}
     </div>

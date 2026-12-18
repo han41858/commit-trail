@@ -1,23 +1,29 @@
+import type { Message } from '../shared/i18n/messages';
+
 export const TOKEN_STORAGE_KEY = 'commit-trail.github-token';
-export function readStoredToken() {
+
+export function readStoredToken(): { token: string; error: Message | null } {
   try {
-    return { token: localStorage.getItem(TOKEN_STORAGE_KEY) || '', error: '' };
+    return {
+      token: localStorage.getItem(TOKEN_STORAGE_KEY) || '',
+      error: null,
+    };
   } catch {
     return {
       token: '',
-      error:
-        'Browser storage is unavailable. A token can still be used for this tab.',
+      error: { key: 'token.storageUnavailable' },
     };
   }
 }
-export function saveStoredToken(token: string) {
+
+export function saveStoredToken(token: string): Message | null {
   try {
     if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
     else localStorage.removeItem(TOKEN_STORAGE_KEY);
-    return '';
+    return null;
   } catch {
-    return token
-      ? 'Could not save this token. It will be used for this tab only.'
-      : 'Could not remove the saved token from browser storage. Please try again.';
+    return {
+      key: token ? 'token.storageSaveFailed' : 'token.storageRemoveFailed',
+    };
   }
 }

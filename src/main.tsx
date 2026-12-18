@@ -60,6 +60,7 @@ import darkLogo from '../assets/logo.svg';
 import lightLogo from '../assets/logo-light.svg';
 import darkAnimatedLogo from '../assets/logo-animated.svg';
 import lightAnimatedLogo from '../assets/logo-light-animated.svg';
+import { formatMessage, type Message } from './shared/i18n/messages';
 import { readStoredToken, TOKEN_STORAGE_KEY } from './token/tokenStorage';
 import { AccessTokenPanel } from './token/AccessTokenPanel';
 import { PopupBackdrop } from './shared/ui/PopupBackdrop';
@@ -736,7 +737,7 @@ function App({
       removing ? measured.cancel : undefined,
     );
   }
-  function setTokenState(value: string, error: string) {
+  function setTokenState(value: string, error: Message | null) {
     setToken(value);
     setAppliedToken(value);
     setAuthRevision((v) => v + 1);
@@ -1145,7 +1146,11 @@ function App({
       {state.error && !errorDismissed && !auth && !monitorState.active && (
         <div className="error floating-panel" role="alert">
           <span className="error-message">
-            {t('app.repositoryError', { detail: state.error })}
+            {t('app.repositoryError', {
+              detail: state.errorMessage
+                ? formatMessage(language, state.errorMessage)
+                : state.error,
+            })}
           </span>
           <div className="error-actions">
             <button
@@ -1154,7 +1159,7 @@ function App({
             >
               {retryLabel(retrySeconds, language)}
             </button>
-            {state.error.includes('GitHub') && (
+            {(state.errorMessage || state.error.includes('GitHub')) && (
               <button onClick={openTokenPopup}>{t('app.accessToken')}</button>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { formatMessage } from '../shared/i18n/messages';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COLD_ACTION_RECORD_LIMIT, CommitInfoStore } from './CommitInfoStore';
@@ -266,7 +267,12 @@ test('Actions permission errors preserve tags and distinguish denial from empty 
           : undefined,
     async (store) => {
       await store.open('a/b', 'test');
-      assert.match(store.getSnapshot().errors.actions, /Actions: Read-only/);
+      const error = store.getSnapshot().errors.actions;
+      assert.match(formatMessage('en', error), /Actions: Read-only/);
+      assert.equal(
+        formatMessage('ko', error),
+        'Actions 읽기 전용 권한이 필요합니다.',
+      );
       assert.equal(store.getSnapshot().bySha.get('a')!.tags.length, 1);
       assert.equal(store.getSnapshot().checked.size, 0);
     },

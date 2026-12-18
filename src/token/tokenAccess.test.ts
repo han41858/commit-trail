@@ -121,6 +121,7 @@ test('invalid or expired token stops repository probes and does not expose respo
           (check) => check.status === 'invalid',
         ),
       );
+      assert.deepEqual(report.message, { key: 'github.invalidToken' });
       assert.doesNotMatch(JSON.stringify(report), /secret|test-token/);
     },
   );

@@ -1,3 +1,5 @@
+import type { Language } from '../shared/i18n/language';
+import { translate } from '../shared/i18n/messages';
 import { ROW, type Commit } from '../shared/model';
 import type { CommitInfo } from '../shared/github/CommitInfo';
 import type { GraphColors } from './graphColors';
@@ -50,6 +52,7 @@ type GraphCanvasFrame = {
   badgeHeight: number;
   badgeGap: number;
   displayNames: ReadonlyMap<string, string>;
+  language?: Language;
 };
 
 // Draw one frame and return the exact painted bounds used by pointer hit testing.
@@ -83,6 +86,7 @@ export function drawGraphCanvas(
     badgeHeight,
     badgeGap,
     displayNames,
+    language = 'en',
   } = frame;
   let drawn = 0,
     visible = 0;
@@ -253,9 +257,9 @@ export function drawGraphCanvas(
     }
     if (!narrow) {
       ctx.globalAlpha = 0.5 * alpha('nodes', c.sha);
-      ctx.font = '11px monospace';
+      ctx.font = '11px monospace, system-ui, sans-serif';
       const meta = fitMessage(
-        `${c.sha.slice(0, 7)}  ${c.commit.author?.name || 'Unknown author'}`,
+        `${c.sha.slice(0, 7)}  ${c.commit.author?.name || translate(language, 'graph.unknownAuthor')}`,
       );
       ctx.fillText(meta, messageX, p.y + 9);
       messageWidths.set(
