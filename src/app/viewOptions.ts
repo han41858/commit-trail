@@ -1,6 +1,9 @@
+import { isLanguageChoice, type LanguageChoice } from '../shared/i18n/language';
+
 export const VIEW_OPTIONS_KEY = 'commit-trail.view-options';
 export type ViewOptionValues = {
   theme: string;
+  language: LanguageChoice;
   autoRefresh: boolean;
   // null follows the default for the current authentication state.
   interval: number | null;
@@ -9,6 +12,7 @@ const THEMES = ['system', 'dark', 'light'],
   INTERVALS = [30, 60, 300];
 export const defaultViewOptions = (): ViewOptionValues => ({
   theme: 'system',
+  language: 'system',
   autoRefresh: true,
   interval: null,
 });
@@ -24,9 +28,13 @@ export function parseViewOptions(raw: string | null): ViewOptionValues {
     return options;
   }
   if (!saved || typeof saved !== 'object') return options;
-  const { theme, autoRefresh, interval } = saved as Record<string, unknown>;
+  const { theme, language, autoRefresh, interval } = saved as Record<
+    string,
+    unknown
+  >;
   if (typeof theme === 'string' && THEMES.includes(theme))
     options.theme = theme;
+  if (isLanguageChoice(language)) options.language = language;
   if (typeof autoRefresh === 'boolean') options.autoRefresh = autoRefresh;
   if (typeof interval === 'number' && INTERVALS.includes(interval))
     options.interval = interval;
