@@ -28,14 +28,9 @@ import {
   type HistoryFrontier,
 } from '../shared/model';
 import type { BranchSelections } from './BranchSelections';
-import { formatMessage, type Message } from '../shared/i18n/messages';
+import type { Message } from '../shared/i18n/messages';
+import { HistoryError } from './HistoryError';
 import { branchName } from './branchName';
-
-class HistoryError extends Error {
-  constructor(readonly detail: Message) {
-    super(formatMessage('en', detail));
-  }
-}
 
 const historyErrorDetail = (error: unknown) =>
   error instanceof HistoryError ? error.detail : githubErrorDetail(error);
@@ -1283,9 +1278,7 @@ export class History {
             !result.data.some((commit) => commit.sha === source) &&
             !this.commits.has(source)
           )
-            throw new Error(
-              'GitHub did not return the requested commit. Retry to continue this branch.',
-            );
+            throw new HistoryError({ key: 'branch.requestedCommitMissing' });
           if (this.snapshot.reverse)
             for (const commit of result.data) this.sideCommits.add(commit.sha);
           this.integrate(result.data);

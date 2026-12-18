@@ -117,6 +117,8 @@ const en = {
   'branch.search': 'Search all branches',
   'branch.searchPlaceholder': 'Search or enter any branch name',
   'branch.finding': 'Finding…',
+  'branch.requestedCommitMissing':
+    'GitHub did not return the requested commit. Retry to continue this branch.',
   'branch.findExact': 'Find exact branch',
   'branch.matching': 'Matching branches',
   'branch.recommended': 'Recommended · up to {count}',
@@ -389,14 +391,14 @@ const ko = {
   'github.rateLimit':
     'GitHub API 요청 한도에 도달했습니다. {retryAt} 이후에 다시 시도하세요.',
   'github.anonymousRateLimit':
-    'GitHub API 요청 한도에 도달했습니다. {retryAt} 이후에 다시 시도하세요. 액세스 토큰을 사용하면 일반 시간당 한도가 늘어납니다.',
+    'GitHub API 요청 한도에 도달했습니다. {retryAt} 이후에 다시 시도하세요. 액세스 토큰을 사용하면 시간당 요청 한도가 늘어납니다.',
   'github.rateLimitWaiting':
     'GitHub API 요청 한도에 도달했습니다. 재시도 대기 중입니다.',
   'token.title': 'GitHub 액세스 토큰',
   'token.close': '액세스 토큰 닫기',
   'token.requestLimit':
     '시간당 요청 {anonymous}회 · 토큰 사용 시 {authenticated}회',
-  'token.createFineGrained': '세분화된 GitHub 토큰 만들기',
+  'token.createFineGrained': 'Fine-grained 토큰 만들기',
   'token.create': '토큰 만들기',
   'token.paste': '토큰 붙여넣기',
   'token.apply': '토큰 적용',
@@ -471,7 +473,7 @@ const ko = {
   'owner.loading': '저장소를 불러오는 중…',
   'owner.loadingLabel': '저장소를 불러오는 중',
   'owner.emptyPublic': '이 소유자의 공개 저장소가 없습니다.',
-  'owner.emptyAccessible': '이 소유자의 접근 가능한 저장소가 없습니다.',
+  'owner.emptyAccessible': '접근할 수 있는 저장소가 없습니다.',
   'owner.noMatches': '불러온 목록에 검색어와 일치하는 저장소가 없습니다.',
   'owner.noneLoaded': '불러온 저장소가 없습니다.',
   'owner.emptyPartial':
@@ -489,13 +491,15 @@ const ko = {
   'branch.search': '모든 브랜치 검색',
   'branch.searchPlaceholder': '검색하거나 브랜치 이름을 입력하세요',
   'branch.finding': '찾는 중…',
-  'branch.findExact': '정확한 브랜치 찾기',
+  'branch.requestedCommitMissing':
+    'GitHub 응답에 요청한 커밋이 없습니다. 이 브랜치의 이력을 계속 불러오려면 다시 시도하세요.',
+  'branch.findExact': '브랜치 이름으로 찾기',
   'branch.matching': '일치하는 브랜치',
   'branch.recommended': '추천 · 최대 {count}개',
   'branch.counting': '머지된 PR을 집계하는 중…',
-  'branch.rankingError': 'PR 순위를 가져올 수 없습니다. {detail}',
+  'branch.rankingError': 'PR 순위를 집계하지 못했습니다. {detail}',
   'branch.rankingPermission':
-    'PR 순위를 가져올 수 없습니다. Pull requests 읽기 권한이 필요합니다.',
+    'PR 순위를 집계하지 못했습니다. Pull requests 읽기 권한이 필요합니다.',
   'branch.recentMerges': '최근 90일 동안 머지된 PR',
   'branch.partialCount': '부분 집계 · 닫힌 PR {count}개 확인',
   'branch.use': '{branch} 브랜치 사용',
@@ -509,7 +513,7 @@ const ko = {
   'branch.cappedSearchHint':
     '처음 {count}개만 표시합니다. 정확한 이름으로 이 목록에 없는 브랜치도 찾을 수 있습니다.',
   'branch.retryRanking': 'PR 순위 다시 집계',
-  'branch.continueRanking': 'PR 순위 이어서 집계',
+  'branch.continueRanking': 'PR 집계 계속하기',
   'branch.loadMore': '브랜치 더 보기',
   'branch.exactMissing': '이름이 정확히 일치하는 브랜치가 없습니다.',
   'branch.searchError': '브랜치를 찾을 수 없습니다. {detail}',
@@ -632,7 +636,7 @@ const ko = {
   'graph.unconfirmedJobs': '작업 수를 확인하지 못했습니다',
   'graph.attempt': '시도 {attempt}',
   'graph.elapsedAttempt': '경과 시간 {duration} · 시도 {attempt}',
-  'graph.noRuns': '이 커밋에서 보존된 실행 기록을 찾을 수 없습니다.',
+  'graph.noRuns': '이 커밋의 조회 가능한 실행 기록이 없습니다.',
   'graph.checkingActions': 'Actions 확인 중…',
   'graph.incompleteActions': 'Actions 이력을 모두 확인하지 못했습니다.',
   'graph.action.queued': '대기 중',
@@ -732,7 +736,7 @@ const ko = {
   'ui.activeRequests': '{label}, 진행 중인 요청 {count}개',
   'ui.requestCount': 'x{count}',
   'pwa.update': '앱 업데이트',
-  'pwa.ready': 'Commit Trail 새 버전을 사용할 수 있습니다.',
+  'pwa.ready': 'Commit Trail의 새 버전이 준비되었습니다.',
   'pwa.applying': '업데이트 중…',
   'pwa.apply': '앱 업데이트',
   'pwa.dismiss': '앱 업데이트 안내 닫기',

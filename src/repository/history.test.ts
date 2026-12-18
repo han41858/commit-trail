@@ -2318,6 +2318,17 @@ test('an empty boundary response cannot silently mark a broken branch complete',
       await h.open('a/b');
       await h.loadMore(['gap']);
       assert.match(h.getSnapshot().error, /requested commit/);
+      const failed = h.getSnapshot();
+      assert.ok(failed.errorMessage);
+      assert.equal(formatMessage('en', failed.errorMessage), failed.error);
+      assert.equal(
+        formatMessage('ko', failed.errorMessage),
+        'GitHub 응답에 요청한 커밋이 없습니다. 이 브랜치의 이력을 계속 불러오려면 다시 시도하세요.',
+      );
+      assert.deepEqual(
+        histories(requests).map(([sha]) => sha),
+        ['main', 'gap'],
+      );
       assert.equal(h.getSnapshot().more, true);
       assert.deepEqual(h.getSnapshot().frontiers, [
         { sha: 'm', sources: ['gap'] },
