@@ -129,7 +129,7 @@ test('a worker that never activates times out without forcing a reload', async (
   assert.equal(reloaded, 0);
 });
 
-test('retry reloads once when the waiting worker activated without a control event', async (t) => {
+test('the deadline reloads once when the approved worker activated without a control event', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const previous = { state: 'activated' as const };
   const worker: { state: ServiceWorkerState } = { state: 'installed' };
@@ -150,9 +150,40 @@ test('retry reloads once when the waiting worker activated without a control eve
   worker.state = 'activated';
   active = worker;
   t.mock.timers.tick(15000);
+  assert.equal(reloaded, 1);
+  await updates.apply();
+  await updates.apply();
+  updates.controlled(worker);
+  t.mock.timers.tick(15000);
+  assert.equal(activated, 1);
+  assert.equal(reloaded, 1);
+  assert.equal(updates.getSnapshot().error, null);
+});
+
+test('retry reloads once when the waiting worker activated without a control event', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const previous = { state: 'activated' as const };
+  const worker: { state: ServiceWorkerState } = { state: 'installed' };
+  let active: typeof worker = previous;
+  let activated = 0,
+    reloaded = 0;
+  const updates = new PwaUpdates(
+    async () => {
+      activated++;
+    },
+    () => {
+      reloaded++;
+    },
+    () => ({ active, controller: previous }),
+  );
+  updates.ready(worker);
+  await updates.apply();
+  t.mock.timers.tick(15000);
   assert.ok(updates.getSnapshot().error);
   assert.equal(reloaded, 0);
 
+  worker.state = 'activated';
+  active = worker;
   await updates.apply();
   await updates.apply();
   updates.controlled(worker);

@@ -22,16 +22,25 @@ export function registerPwa() {
   )
     return;
   started = true;
+  let previousController = navigator.serviceWorker.controller;
+  const controllerChanged = () => {
+    const controller = navigator.serviceWorker.controller;
+    if (!controller || controller === previousController) return;
+    const isUpdate = previousController !== null;
+    previousController = controller;
+    if (isUpdate) pwaUpdates.controlled(controller);
+  };
+  navigator.serviceWorker.addEventListener(
+    'controllerchange',
+    controllerChanged,
+  );
   activateWaiting = registerSW({
     onNeedRefresh: () => {
       const waiting = registration?.waiting;
       if (waiting) pwaUpdates.ready(waiting);
     },
     // Another tab's approval must not force this tab to reload while reading history.
-    onNeedReload: () => {
-      const controller = navigator.serviceWorker.controller;
-      if (controller) pwaUpdates.controlled(controller);
-    },
+    onNeedReload: controllerChanged,
     onRegisteredSW: (_url, value) => {
       registration = value;
       if (!value) return;
