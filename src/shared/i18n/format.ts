@@ -9,6 +9,15 @@ export function formatDateTime(
   return new Intl.DateTimeFormat(language, options).format(value);
 }
 
+export function formatClockTime(language: Language, value: Date | number) {
+  return formatDateTime(language, value, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+}
+
 export function formatNumber(
   language: Language,
   value: number,

@@ -1,8 +1,14 @@
-type UpdateState = { visible: boolean; applying: boolean; error: string };
+import type { Message } from '../../shared/i18n/messages';
+
+type UpdateState = {
+  visible: boolean;
+  applying: boolean;
+  error: Message | null;
+};
 const initial = (): UpdateState => ({
   visible: false,
   applying: false,
-  error: '',
+  error: null,
 });
 
 // App-version updates are independent of GitHub refreshes and never receive app data or tokens.
@@ -34,12 +40,12 @@ export class PwaUpdates {
     this.worker = worker;
     if (this.dismissed.has(worker) || this.state.applying) return;
     if (changed || !this.state.visible)
-      this.publish({ visible: true, error: '' });
+      this.publish({ visible: true, error: null });
   };
   dismiss = () => {
     if (this.state.applying) return;
     if (this.worker) this.dismissed.add(this.worker);
-    this.publish({ visible: false, error: '' });
+    this.publish({ visible: false, error: null });
   };
   controlled = (worker: object) => {
     if (!this.approved) {
@@ -54,13 +60,13 @@ export class PwaUpdates {
   apply = async () => {
     if (!this.state.visible || this.state.applying) return;
     this.approved = true;
-    this.publish({ applying: true, error: '' });
+    this.publish({ applying: true, error: null });
     const failed = () => {
       this.approved = false;
       clearTimeout(this.timer);
       this.publish({
         applying: false,
-        error: 'Could not apply the update. Please try again.',
+        error: { key: 'pwa.failed' },
       });
     };
     this.timer = setTimeout(failed, 15000);

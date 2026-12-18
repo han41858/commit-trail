@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
+import { useI18n } from '../i18n/I18nProvider';
 import './RefreshButton.css';
 import { watchRefreshProgress } from './refreshProgress';
 
@@ -57,11 +58,13 @@ export function RefreshButton({
   disabled,
   onRefresh,
 }: Props) {
+  const { t } = useI18n();
+  const label = t('refresh.repository');
   return (
     <button
       className="refresh-button"
-      aria-label="Refresh repository"
-      title="Refresh repository"
+      aria-label={label}
+      title={label}
       disabled={disabled}
       onClick={onRefresh}
     >
@@ -81,11 +84,12 @@ export function RefreshTimer({
   disabled,
   onRefresh,
 }: Props & { running: boolean; paused: boolean }) {
+  const { t } = useI18n();
   const label = running
-    ? 'Refreshing repositories'
+    ? t('refresh.running')
     : paused
-      ? 'Refresh repositories (auto refresh paused)'
-      : 'Refresh repositories';
+      ? t('refresh.paused')
+      : t('refresh.repositories');
   return (
     <button
       type="button"

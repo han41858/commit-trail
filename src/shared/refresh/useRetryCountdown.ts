@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { formatNumber } from '../i18n/format';
+import type { Language } from '../i18n/language';
+import { translate } from '../i18n/messages';
+
 export function useRetryCountdown(retryAt: number | null) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -16,7 +20,18 @@ export function useRetryCountdown(retryAt: number | null) {
   }, [retryAt]);
   return seconds;
 }
-export const retryLabel = (seconds: number) =>
-  seconds
-    ? `Retry in ${seconds >= 60 ? `${Math.ceil(seconds / 60)}m` : `${seconds}s`}`
-    : 'Retry';
+// Callers outside the translated screens still use English by default.
+export function retryLabel(
+  seconds: number,
+  language: Language = 'en',
+  unit: 'auto' | 'seconds' = 'auto',
+) {
+  if (!seconds) return translate(language, 'refresh.retry');
+  if (unit === 'auto' && seconds >= 60)
+    return translate(language, 'refresh.retryMinutes', {
+      count: formatNumber(language, Math.ceil(seconds / 60)),
+    });
+  return translate(language, 'refresh.retrySeconds', {
+    count: formatNumber(language, seconds),
+  });
+}
