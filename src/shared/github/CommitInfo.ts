@@ -1,3 +1,6 @@
+import { formatNumber } from '../i18n/format';
+import type { Language } from '../i18n/language';
+import { translate } from '../i18n/messages';
 export type TagInfo = { name: string; sha: string; url: string };
 export type ReleaseInfo = {
   id: number;
@@ -155,15 +158,20 @@ export function completedJobCount(
     return null;
   return { completed: summary.done, total: summary.total };
 }
-export const actionText = (state: ActionState) =>
-  ({
-    queued: 'Queued / waiting',
-    running: 'In progress',
-    success: 'Success',
-    failure: 'Failure / timed out / startup failure',
-    cancelled: 'Cancelled',
-    skipped: 'Skipped / not run',
-  })[state];
+export const actionText = (state: ActionState, language: Language = 'en') =>
+  translate(
+    language,
+    (
+      {
+        queued: 'graph.action.queued',
+        running: 'graph.action.running',
+        success: 'graph.action.success',
+        failure: 'graph.action.failureSummary',
+        cancelled: 'graph.action.cancelled',
+        skipped: 'graph.action.skippedSummary',
+      } as const
+    )[state],
+  );
 export type RunStatus = {
   icon:
     | 'success'
@@ -180,40 +188,82 @@ export type RunStatus = {
     | 'unknown';
   label: string;
 };
-const finalRunStatuses: Record<string, RunStatus> = {
-  success: { icon: 'success', label: 'Success' },
-  failure: { icon: 'failure', label: 'Failure' },
-  timed_out: { icon: 'timed_out', label: 'Timed out' },
-  cancelled: { icon: 'cancelled', label: 'Cancelled' },
-  skipped: { icon: 'skipped', label: 'Skipped' },
-  neutral: { icon: 'neutral', label: 'Neutral' },
-  action_required: { icon: 'action_required', label: 'Action required' },
-  startup_failure: { icon: 'startup_failure', label: 'Startup failure' },
-  stale: { icon: 'stale', label: 'Stale' },
-};
-export function runStatus(run: ActionRun): RunStatus {
-  if (run.status === 'completed')
-    return (
-      finalRunStatuses[run.conclusion || ''] || {
-        icon: 'unknown',
-        label: 'Unknown result',
-      }
-    );
+const finalRunStatuses = {
+  success: { icon: 'success', label: 'graph.action.success' },
+  failure: { icon: 'failure', label: 'graph.action.failure' },
+  timed_out: { icon: 'timed_out', label: 'graph.action.timed_out' },
+  cancelled: { icon: 'cancelled', label: 'graph.action.cancelled' },
+  skipped: { icon: 'skipped', label: 'graph.action.skipped' },
+  neutral: { icon: 'neutral', label: 'graph.action.neutral' },
+  action_required: {
+    icon: 'action_required',
+    label: 'graph.action.action_required',
+  },
+  startup_failure: {
+    icon: 'startup_failure',
+    label: 'graph.action.startup_failure',
+  },
+  stale: { icon: 'stale', label: 'graph.action.stale' },
+} as const;
+export function runStatus(
+  run: ActionRun,
+  language: Language = 'en',
+): RunStatus {
+  if (run.status === 'completed') {
+    const conclusion = run.conclusion || '';
+    const status = Object.hasOwn(finalRunStatuses, conclusion)
+      ? finalRunStatuses[conclusion as keyof typeof finalRunStatuses]
+      : undefined;
+    return status
+      ? { icon: status.icon, label: translate(language, status.label) }
+      : {
+          icon: 'unknown',
+          label: translate(language, 'graph.action.unknownResult'),
+        };
+  }
   if (run.status === 'in_progress')
-    return { icon: 'running', label: 'In progress' };
+    return {
+      icon: 'running',
+      label: translate(language, 'graph.action.running'),
+    };
   return activeRun(run)
-    ? { icon: 'queued', label: 'Queued / waiting' }
-    : { icon: 'unknown', label: 'Unknown state' };
+    ? { icon: 'queued', label: translate(language, 'graph.action.queued') }
+    : {
+        icon: 'unknown',
+        label: translate(language, 'graph.action.unknownState'),
+      };
 }
-function elapsed(start: number, end: number): string | null {
+function elapsed(
+  language: Language,
+  start: number,
+  end: number,
+): string | null {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start)
     return null;
   const seconds = Math.floor((end - start) / 1000),
     hours = Math.floor(seconds / 3600),
     minutes = Math.floor(seconds / 60) % 60;
-  return `${hours ? `${hours}h ` : ''}${hours || minutes ? `${minutes}m ` : ''}${seconds % 60}s`;
+  const secondLabel = formatNumber(language, seconds % 60);
+  if (hours)
+    return translate(language, 'graph.duration.hours', {
+      hours: formatNumber(language, hours),
+      minutes: formatNumber(language, minutes),
+      seconds: secondLabel,
+    });
+  if (minutes)
+    return translate(language, 'graph.duration.minutes', {
+      minutes: formatNumber(language, minutes),
+      seconds: secondLabel,
+    });
+  return translate(language, 'graph.duration.seconds', {
+    seconds: secondLabel,
+  });
 }
-export function runElapsed(run: ActionRun, now = Date.now()): string | null {
+export function runElapsed(
+  run: ActionRun,
+  now = Date.now(),
+  language: Language = 'en',
+): string | null {
   const start = Date.parse(run.run_started_at || '');
   // A completed run's last status update is the available run-level end time.
   const end =
@@ -222,11 +272,12 @@ export function runElapsed(run: ActionRun, now = Date.now()): string | null {
       : activeRun(run)
         ? now
         : NaN;
-  return elapsed(start, end);
+  return elapsed(language, start, end);
 }
 export function actionsElapsed(
   input: readonly ActionRun[],
   now = Date.now(),
+  language: Language = 'en',
 ): string | null {
   const byId = new Map<number, ActionRun>();
   for (const run of input)
@@ -238,5 +289,5 @@ export function actionsElapsed(
   const end = runs.some(activeRun)
     ? now
     : Math.max(...runs.map((run) => Date.parse(run.updated_at)));
-  return elapsed(start, end);
+  return elapsed(language, start, end);
 }

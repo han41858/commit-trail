@@ -1,3 +1,4 @@
+import { formatMessage } from '../shared/i18n/messages';
 import { History, type HistoryRefresh } from '../repository/history';
 import { CommitInfoStore } from '../repository/CommitInfoStore';
 import { measureRefresh } from '../shared/debug/measuredOperations';
@@ -7,6 +8,24 @@ import {
 } from '../shared/refresh/RefreshLoop';
 import { normalizeMonitorRepositories } from './MonitorRepositories';
 import type { BranchSelections } from '../repository/BranchSelections';
+
+function combineRefreshResults(
+  results: readonly RefreshResult[],
+): RefreshResult {
+  const failures = results.filter(
+    ({ error, errorMessage }) => error || errorMessage,
+  );
+  const message = failures.length === 1 ? failures[0].errorMessage : undefined;
+  return {
+    error:
+      results
+        .map(({ error }) => error)
+        .filter(Boolean)
+        .join(' · ') || undefined,
+    ...(message ? { errorMessage: message } : {}),
+    retryAt: Math.max(0, ...results.map(({ retryAt }) => retryAt || 0)),
+  };
+}
 
 export type MonitorEntry = {
   repository: string;
@@ -243,7 +262,14 @@ export class MonitorSession {
       extras = entry.info.getSnapshot();
     return {
       error:
-        state.error || Object.values(extras.errors).join(' · ') || undefined,
+        state.error ||
+        Object.values(extras.errors)
+          .map((error) => formatMessage('en', error))
+          .join(' · ') ||
+        undefined,
+      errorMessage:
+        state.errorMessage ??
+        (state.error ? undefined : Object.values(extras.errors)[0]),
       retryAt: Math.max(state.retryAt || 0, extras.retryAt),
     };
   }
@@ -482,6 +508,9 @@ export class MonitorSession {
               const state = this.history.getSnapshot();
               return {
                 error: state.error || undefined,
+                ...(state.errorMessage
+                  ? { errorMessage: state.errorMessage }
+                  : {}),
                 retryAt: state.retryAt || undefined,
               };
             })
@@ -494,14 +523,7 @@ export class MonitorSession {
             this.info.refresh(false, undefined, cycle, idle),
           ).then(observe),
         ]);
-        return {
-          error:
-            results
-              .map((result) => result.error)
-              .filter(Boolean)
-              .join(' · ') || undefined,
-          retryAt: Math.max(0, ...results.map((result) => result.retryAt || 0)),
-        };
+        return combineRefreshResults(results);
       },
     ).finally(() => {
       if (this.primaryPending === task) this.primaryPending = null;
@@ -554,17 +576,7 @@ export class MonitorSession {
                   history.then(observe),
                   metadata.then(observe),
                 ]);
-                return {
-                  error:
-                    results
-                      .map((result) => result.error)
-                      .filter(Boolean)
-                      .join(' · ') || undefined,
-                  retryAt: Math.max(
-                    0,
-                    ...results.map((result) => result.retryAt || 0),
-                  ),
-                };
+                return combineRefreshResults(results);
               }),
       );
       if (task) {

@@ -1,5 +1,6 @@
+import { formatMessage, type Message } from '../shared/i18n/messages';
 import { debug, type DebugCycle } from '../shared/debug/debug';
-import { GitHubError } from '../shared/github/api';
+import { GitHubError, githubErrorDetail } from '../shared/github/api';
 import { GitHubReader } from '../shared/github/GitHubReader';
 import {
   actionSummary,
@@ -15,13 +16,27 @@ import {
 } from '../shared/github/CommitInfo';
 import type { RefreshResult } from '../shared/refresh/RefreshLoop';
 type Kind = 'tags' | 'releases' | 'actions';
+export function commitInfoErrorSection(kind: string) {
+  if (kind === 'tags') return 'graph.metadata.tagSection';
+  if (kind === 'releases') return 'graph.metadata.releaseSection';
+  if (kind.startsWith('jobs:')) return 'graph.metadata.jobSection';
+  if (kind.startsWith('run:')) return 'graph.metadata.runSection';
+  return 'graph.metadata.actionSection';
+}
+
+class CommitMetadataError extends Error {
+  constructor(readonly translation: Message) {
+    super(formatMessage('en', translation));
+  }
+}
+
 export type InfoSnapshot = {
   repo: string;
   selected: string;
   bySha: ReadonlyMap<string, CommitInfo>;
   jobs: ReadonlyMap<number, JobInfo>;
   checked: ReadonlySet<string>;
-  errors: Record<string, string>;
+  errors: Record<string, Message>;
   busy: boolean;
   more: boolean;
   retryAt: number;
@@ -277,8 +292,21 @@ export class CommitInfoStore {
               error instanceof GitHubError &&
               error.status === 403 &&
               !error.retryAt
-                ? `Needs ${kind === 'actions' || kind.startsWith('jobs:') || kind.startsWith('run:') ? 'Actions' : 'Contents'}: Read-only.`
-                : (error as Error).message,
+                ? {
+                    key: 'graph.permission',
+                    params: {
+                      permission:
+                        kind === 'tags' || kind === 'releases'
+                          ? 'Contents'
+                          : 'Actions',
+                    },
+                  }
+                : error instanceof CommitMetadataError
+                  ? error.translation
+                  : (githubErrorDetail(error) ?? {
+                      key: 'graph.metadata.detail',
+                      params: { detail: (error as Error).message },
+                    }),
           },
         };
     }
@@ -363,7 +391,7 @@ export class CommitInfoStore {
       >(`${path}?per_page=100&page=${page}`, false, cycle, false, retain);
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data))
-        throw new Error('Tag metadata is unavailable.');
+        throw new CommitMetadataError({ key: 'graph.metadata.tags' });
       const changed = this.changedPage(`tags:${page}`, result.data);
       this.catalog(
         'tags',
@@ -384,7 +412,7 @@ export class CommitInfoStore {
       );
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data))
-        throw new Error('Release metadata is unavailable.');
+        throw new CommitMetadataError({ key: 'graph.metadata.releases' });
       const changed = this.changedPage(`releases:${page}`, result.data);
       this.catalog(
         'releases',
@@ -405,7 +433,7 @@ export class CommitInfoStore {
       );
       reader.controller.signal.throwIfAborted();
       if (!Array.isArray(result.data.workflow_runs))
-        throw new Error('Actions history is unavailable.');
+        throw new CommitMetadataError({ key: 'graph.metadata.actions' });
       if (page === 1)
         this.recentRuns = new Set(
           result.data.workflow_runs.map((run) => run.id),
@@ -454,7 +482,7 @@ export class CommitInfoStore {
           );
           reader.controller.signal.throwIfAborted();
           if (result.data.id !== id)
-            throw new Error('Workflow execution status is unavailable.');
+            throw new CommitMetadataError({ key: 'graph.metadata.run' });
           this.upsert([result.data]);
         }),
       ),
@@ -498,7 +526,9 @@ export class CommitInfoStore {
           const seen = new Set<string>();
           while (object.type === 'tag') {
             if (seen.has(object.sha) || seen.size >= 16)
-              throw new Error('Annotated tag could not be resolved.');
+              throw new CommitMetadataError({
+                key: 'graph.metadata.tagDetails',
+              });
             seen.add(object.sha);
             object = (
               await reader.get<{ object: { type: string; sha: string } }>(
@@ -571,7 +601,7 @@ export class CommitInfoStore {
         const current = this.runs.get(run.id);
         if (!current || attempt(current) !== attempt(run)) return;
         if (!Array.isArray(result.data.jobs))
-          throw new Error('Workflow job information is unavailable.');
+          throw new CommitMetadataError({ key: 'graph.metadata.jobs' });
         total = result.data.total_count;
         for (const job of result.data.jobs)
           if (
@@ -685,7 +715,7 @@ export class CommitInfoStore {
         );
         reader.controller.signal.throwIfAborted();
         if (!Array.isArray(result.data.workflow_runs))
-          throw new Error('Actions history is unavailable.');
+          throw new CommitMetadataError({ key: 'graph.metadata.actions' });
         const runs = result.data.workflow_runs.filter(
           (run) => run.head_sha === sha,
         );
@@ -784,7 +814,11 @@ export class CommitInfoStore {
         if (reader !== this.reader) return {};
         await this.ensureJobs(!more, cycle);
         return {
-          error: Object.values(this.state.errors).join(' · ') || undefined,
+          error:
+            Object.values(this.state.errors)
+              .map((error) => formatMessage('en', error))
+              .join(' · ') || undefined,
+          errorMessage: Object.values(this.state.errors)[0],
           retryAt: reader.retryAt || undefined,
         };
       })

@@ -1,21 +1,22 @@
+import type { Message } from '../shared/i18n/messages';
 import { github, GitHubError } from '../shared/github/api';
 
 export const tokenFeatures = [
   {
     key: 'contents',
-    description: 'Commits, branches, tags & releases',
+    description: 'token.contentsDescription',
     permission: 'Contents',
     path: '/branches?per_page=1',
   },
   {
     key: 'pulls',
-    description: 'PR-based branch suggestions',
+    description: 'token.pullsDescription',
     permission: 'Pull requests',
     path: '/pulls?state=closed&per_page=1',
   },
   {
     key: 'actions',
-    description: 'Workflow runs & jobs',
+    description: 'token.actionsDescription',
     permission: 'Actions',
     path: '/actions/runs?per_page=1',
   },
@@ -24,7 +25,7 @@ export type AccessStatus =
   'unchecked' | 'available' | 'denied' | 'invalid' | 'limited' | 'unknown';
 export type AccessCheck = {
   status: AccessStatus;
-  message: string;
+  message?: Message;
   retryAt?: number;
 };
 export type TokenAccess = {
@@ -32,7 +33,7 @@ export type TokenAccess = {
   scopes?: string[];
   privateRepo: boolean | null;
   checks: Record<(typeof tokenFeatures)[number]['key'], AccessCheck>;
-  message: string;
+  message?: Message;
   retryAt: number;
 };
 export function uncheckedAccess(): TokenAccess {
@@ -40,11 +41,10 @@ export function uncheckedAccess(): TokenAccess {
     login: '',
     privateRepo: null,
     checks: {
-      contents: { status: 'unchecked', message: '' },
-      pulls: { status: 'unchecked', message: '' },
-      actions: { status: 'unchecked', message: '' },
+      contents: { status: 'unchecked' },
+      pulls: { status: 'unchecked' },
+      actions: { status: 'unchecked' },
     },
-    message: '',
     retryAt: 0,
   };
 }
@@ -53,25 +53,25 @@ function failure(error: unknown): AccessCheck {
     if (error.retryAt)
       return {
         status: 'limited',
-        message: 'GitHub request limit reached.',
+        message: error.detail ?? { key: 'token.rateLimit' },
         retryAt: error.retryAt,
       };
     if (error.status === 401)
-      return { status: 'invalid', message: 'The token is invalid or expired.' };
+      return { status: 'invalid', message: { key: 'github.invalidToken' } };
     if (error.status === 403)
       return {
         status: 'denied',
-        message: 'Check permissions and repository policies.',
+        message: { key: 'token.permissionDenied' },
       };
     if (error.status === 404)
       return {
         status: 'denied',
-        message: 'Repository unavailable to this token.',
+        message: { key: 'token.repositoryUnavailable' },
       };
   }
   return {
     status: 'unknown',
-    message: 'Could not verify access. Please retry.',
+    message: { key: 'token.verifyFailed' },
   };
 }
 function allFailed(report: TokenAccess, error: unknown): TokenAccess {
@@ -119,7 +119,7 @@ export async function checkTokenAccess(
       try {
         await github(`/repos/${repo}${feature.path}`, token, signal);
         signal.throwIfAborted();
-        report.checks[feature.key] = { status: 'available', message: '' };
+        report.checks[feature.key] = { status: 'available' };
       } catch (error) {
         signal.throwIfAborted();
         const check = failure(error);

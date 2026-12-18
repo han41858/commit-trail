@@ -10,6 +10,8 @@ import { OwnerRepositoryScroll } from './OwnerRepositoryScroll';
 import type { OwnerRepositories } from './OwnerRepositories';
 import { LoadingIndicator } from '../shared/ui/LoadingIndicator';
 import { MONITOR_LIMIT } from '../monitor/MonitorRepositories';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatMessage } from '../shared/i18n/messages';
 import { useRetryCountdown } from '../shared/refresh/useRetryCountdown';
 import './ownerRepositories.css';
 
@@ -36,6 +38,7 @@ export function OwnerRepositoryPicker({
   excluded = [],
   disabled = false,
 }: Props) {
+  const { language, t } = useI18n();
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState<number | null>(null);
@@ -546,10 +549,25 @@ export function OwnerRepositoryPicker({
         {failed.length > 0 && (
           <div id={errorId} className="owner-picker-actions">
             {snapshot.public.error && (
-              <p role="alert">Public repositories: {snapshot.public.error}</p>
+              <p role="alert">
+                {t('github.publicOwnerError', {
+                  detail: snapshot.public.errorMessage
+                    ? formatMessage(language, snapshot.public.errorMessage)
+                    : snapshot.public.error,
+                })}
+              </p>
             )}
             {snapshot.authenticated.error && (
-              <p role="alert">Token access: {snapshot.authenticated.error}</p>
+              <p role="alert">
+                {t('github.tokenOwnerError', {
+                  detail: snapshot.authenticated.errorMessage
+                    ? formatMessage(
+                        language,
+                        snapshot.authenticated.errorMessage,
+                      )
+                    : snapshot.authenticated.error,
+                })}
+              </p>
             )}
           </div>
         )}

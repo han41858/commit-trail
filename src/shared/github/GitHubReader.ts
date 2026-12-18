@@ -64,6 +64,7 @@ export class GitHubReader {
           'GitHub API rate limit reached. Waiting to retry.',
           429,
           this.retryAt,
+          { key: 'github.rateLimitWaiting' },
         ),
       );
     const signal = this.controller.signal;

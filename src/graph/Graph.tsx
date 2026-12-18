@@ -1,3 +1,5 @@
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatNumber } from '../shared/i18n/format';
 import { drawGraphCanvas, type BranchBadge } from './graphCanvas';
 import { debug } from '../shared/debug/debug';
 import {
@@ -97,6 +99,7 @@ export function Graph({
   info,
   onVisible,
 }: Props) {
+  const { language, t } = useI18n();
   const container = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     branchTooltip = useRef<HTMLDivElement>(null),
@@ -207,8 +210,8 @@ export function Graph({
     [data, reverse],
   );
   const dates = useMemo(
-    () => dateMarkers(ordered, data.spine),
-    [ordered, data.spine],
+    () => dateMarkers(ordered, data.spine, language),
+    [ordered, data.spine, language],
   );
   const padding = topInset;
   const maxLane = useMemo(() => {
@@ -682,6 +685,7 @@ export function Graph({
       badgeHeight,
       badgeGap,
       displayNames,
+      language,
     };
     let frame: number | undefined;
     const draw = (now: number) => {
@@ -717,6 +721,7 @@ export function Graph({
   }, [
     theme,
     visibleDates,
+    language,
     tones,
     tracks,
     padding,
@@ -843,7 +848,7 @@ export function Graph({
       className="graph-scroll fit-width"
       ref={container}
       tabIndex={0}
-      aria-label={label || 'Commit graph. Scroll to load more history.'}
+      aria-label={label || t('graph.region')}
       onWheelCapture={stopFollowing}
       onTouchStartCapture={stopFollowing}
       onPointerDownCapture={(event) => {
@@ -903,7 +908,9 @@ export function Graph({
     >
       <div style={{ height, width: '100%', position: 'relative' }}>
         <canvas
-          aria-label={`Commit history graph. Tap a node${showMessages ? ' or message' : ''} to inspect it. Tap a branch name or line to highlight its path.`}
+          aria-label={
+            showMessages ? t('graph.historyWithMessages') : t('graph.history')
+          }
           aria-describedby={hoveredBadge ? branchTooltipId : undefined}
           ref={canvas}
           style={{
@@ -1005,11 +1012,26 @@ export function Graph({
               icon?.title,
               extra?.actions &&
               ['running', 'queued'].includes(extra.actions.state)
-                ? `${actionText(extra.actions.state)}${extra.actions.ratio !== null ? ` · ${extra.actions.done}/${extra.actions.total} jobs` : ''}`
+                ? actionText(extra.actions.state, language)
                 : '',
-              ...(extra?.runs || []).map(
-                (run) =>
-                  `${run.name || 'Workflow'} · ${runStatus(run).label} · Elapsed ${runElapsed(run) || '—'} · Attempt ${attempt(run)}`,
+              extra?.actions &&
+              ['running', 'queued'].includes(extra.actions.state) &&
+              extra.actions.ratio !== null &&
+              extra.actions.total !== null
+                ? t('graph.jobsRatio', {
+                    done: formatNumber(language, extra.actions.done ?? 0),
+                    total: formatNumber(language, extra.actions.total),
+                  })
+                : '',
+              ...(extra?.runs || []).map((run) =>
+                [
+                  run.name || t('graph.workflow'),
+                  runStatus(run, language).label,
+                  t('graph.elapsedAttempt', {
+                    duration: runElapsed(run, Date.now(), language) || '—',
+                    attempt: formatNumber(language, attempt(run)),
+                  }),
+                ].join(' · '),
               ),
             ]
               .filter(Boolean)
@@ -1025,7 +1047,7 @@ export function Graph({
               className="actions-pending-ring"
               data-commit={commit.sha}
               role="img"
-              aria-label="GitHub Actions in progress; job counts not confirmed"
+              aria-label={t('graph.pendingActions')}
               style={{
                 opacity: opacity.value('nodes', commit.sha, performance.now()),
                 left: point.x - radius - 1,
