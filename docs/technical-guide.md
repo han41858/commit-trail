@@ -220,7 +220,8 @@ PR에만 `preview` 라벨을 붙이면 기존 CI 후속 실행이나 프리뷰 �
 AI 작업은 실행 라벨보다 먼저 붙인다. PR은 GitHub가 닫힐 이슈로 인식하는 방식으로 연결한다(예: `Closes #123`).
 문서·CI·자동화 변경은 기본적으로 라벨 없이 검증한다.
 
-**Vercel Preview** 검사는 같은 저장소에서 `main`을 대상으로 열려 있는 PR의 **테스트 및 빌드**가 통과하면 실행한다.
+같은 저장소에서 `main`을 대상으로 열려 있는 PR의 **테스트 및 빌드**가 통과하면 프리뷰 요청 여부를 확인한다.
+PR이나 연결된 이슈에 유효한 `preview` 요청이 있을 때만 현재 HEAD의 **Vercel Preview** 검사를 게시한다.
 GitHub에 기록된 Vercel 봇의 `Preview` 배포 SHA를 PR의 현재 HEAD와 대조하고, Vercel 봇의 최신 성공 상태 및
 Commit Trail 프로젝트의 프리뷰 URL을 확인한다. GitHub Actions 기본 토큰의 배포 읽기 권한을 사용한다.
 Vercel Git 연동에서 GitHub 배포 기록을 켜 둔다(`gitProviderOptions.createDeployments: enabled`).
@@ -292,6 +293,8 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
   필요하면 대조를 수동으로 실행한다.
 - 중단 복구는 **AI 후속 작업 대조**의 상태를 확인한 뒤, 필요한 경우 **AI 자동 개발**에서 Issue 번호와 `resume=true`로
   재개한다. 상태가 없는 기존 승인 이슈는 현재 범위를 확인한 사용자의 새 라벨 부여가 필요하다.
+  `needs_human`은 예약 대조에서 자동 재개되지 않는다. `input_limit`이면 Actions 로그의 `automation_halt`에서
+  요청 본문 크기와 설정 상한(`inputBytes`, 바이트)을 확인한다.
 
 독립 리뷰에는 현재 기준 커밋과 후보 HEAD에 대응하는 격리 검사 근거를 전달한다. 기준이나 HEAD가 바뀌면
 기존 근거를 재사용하지 않는다. 아래 입력은 쓰기 권한자가 `resume=true`로 시작한 새 수동 실행에서만 유효하다.
@@ -302,6 +305,9 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 - `review_head`는 실행 횟수 소진 후 독립 리뷰를 한 번 더 요청할 현재 PR의 전체 HEAD SHA다. 유효한 격리 검사 기록이 필요하다.
 - `manual_ci_attempt`는 실패한 필수 CI의 실행 ID와 시도 번호를 `ID/시도`로 지정한다. 현재 HEAD의 최신 실패 실행에만 적용한다.
 - `confirm_sequence`는 다음 하위 이슈의 순서를 `상위번호/하위번호,하위번호` 형식으로 재확인할 때 사용한다.
+
+**`inputBytes` 같은 정책값을 바꾸면 정책 해시도 바뀐다.** 적용 전에 미결 작업을 마치거나 인계하고,
+이전 정책에서 완료된 선행 작업을 새 실행이 인정하는지 확인한다.
 
 갱신·복귀 시 신규 승인을 멈추고 미결 작업을 확인한 뒤 세 호출부를 함께 전환한다. 이번 갱신 직전 핀은
 `7636bccad6e5dd6768481540ec4150d2ec94562bae103f306852e652d52e431e`이다. 이 버전 갱신을 되돌리면
