@@ -48,11 +48,17 @@ export function useOwnerRepositoryPicker(
   useEffect(() => {
     if (!showing) return;
     const outside = (event: Event) => {
+      const { target } = event;
+      if (!(target instanceof Node) || container.current?.contains(target))
+        return;
+      // Let users change the language and dismiss settings without losing this list.
       if (
-        event.target instanceof Node &&
-        !container.current?.contains(event.target)
+        target instanceof Element &&
+        (target.closest('[data-language-control]') ||
+          target.matches('.options-backdrop'))
       )
-        close();
+        return;
+      close();
     };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);

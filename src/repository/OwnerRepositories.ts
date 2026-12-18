@@ -1,10 +1,6 @@
-import {
-  GitHubConnectionError,
-  GitHubError,
-  githubErrorDetail,
-} from '../shared/github/api';
+import { GitHubError, githubErrorDetail } from '../shared/github/api';
 import { GitHubReader } from '../shared/github/GitHubReader';
-import { formatMessage, type Message } from '../shared/i18n/messages';
+import type { Message } from '../shared/i18n/messages';
 import { parseRepo } from '../shared/model';
 
 export type OwnerRepository = {
@@ -18,8 +14,7 @@ export type OwnerRepository = {
 };
 export type OwnerRepositorySource = {
   busy: boolean;
-  error: string;
-  errorMessage?: Message;
+  error: Message | null;
   retryAt: number | null;
   more: boolean;
 };
@@ -51,7 +46,7 @@ const CACHE_LIFETIME = 60_000;
 const CACHE_LIMIT = 10;
 const sourceState = (): OwnerRepositorySource => ({
   busy: false,
-  error: '',
+  error: null,
   retryAt: null,
   more: false,
 });
@@ -243,9 +238,6 @@ export class OwnerRepositories {
         ? {
             busy: source.busy,
             error: source.error,
-            ...(source.errorMessage
-              ? { errorMessage: source.errorMessage }
-              : {}),
             retryAt: source.retryAt,
             more: source.more,
           }
@@ -273,8 +265,7 @@ export class OwnerRepositories {
     )
       return;
     source.busy = true;
-    source.error = '';
-    source.errorMessage = undefined;
+    source.error = null;
     source.retryAt = null;
     this.publish(session);
     const page = source.page + 1;
@@ -314,18 +305,12 @@ export class OwnerRepositories {
     } catch (error) {
       if (session !== this.session || source.reader.controller.signal.aborted)
         return;
-      const detail: Message | undefined =
-        error instanceof GitHubError
-          ? name === 'public' && error.status === 404
-            ? { key: 'github.ownerNotFound' }
-            : githubErrorDetail(error)
-          : error instanceof GitHubConnectionError
-            ? error.detail
-            : { key: 'github.ownerLoadFailed' };
-      source.errorMessage = detail;
-      source.error = detail
-        ? formatMessage('en', detail)
-        : (error as Error).message;
+      source.error =
+        name === 'public' &&
+        error instanceof GitHubError &&
+        error.status === 404
+          ? { key: 'github.ownerNotFound' }
+          : (githubErrorDetail(error) ?? { key: 'github.ownerLoadFailed' });
       source.retryAt =
         error instanceof GitHubError ? error.retryAt || null : null;
       this.retryAt[name] = Math.max(this.retryAt[name], source.retryAt || 0);

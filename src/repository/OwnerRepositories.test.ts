@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { OwnerRepositories, type OwnerRepository } from './OwnerRepositories';
 import { requestActivity } from '../shared/github/requestActivity';
+import { formatMessage, translate } from '../shared/i18n/messages';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const repository = (
@@ -147,9 +148,10 @@ test('invalid or restricted PAT errors keep independent public results', async (
     };
     await store.open('owner');
     assert.deepEqual(names(store), ['public']);
-    assert.equal(store.getSnapshot().public.error, '');
-    assert.ok(store.getSnapshot().authenticated.error);
-    assert.ok(!store.getSnapshot().authenticated.error.includes('sensitive'));
+    assert.equal(store.getSnapshot().public.error, null);
+    assert.deepEqual(store.getSnapshot().authenticated.error, {
+      key: status === 401 ? 'github.invalidToken' : 'github.denied',
+    });
     store.close();
   }
 });
@@ -181,16 +183,43 @@ test('initial public and authenticated pages appear together after the slower re
   assert.deepEqual(completed, [['private', 'public']]);
 });
 
-test('authenticated results are usable even if the public source fails', async (t) => {
+test('public errors render in either language without changing results or requesting again', async (t) => {
   const store = fixture(t, 'pat');
-  globalThis.fetch = async (input) =>
-    new URL(String(input)).pathname === '/user/repos'
+  let calls = 0;
+  globalThis.fetch = async (input) => {
+    calls++;
+    return new URL(String(input)).pathname === '/user/repos'
       ? response([repository(1, 'private', 'owner', true)])
       : new Response('{}', { status: 500 });
+  };
   await store.open('owner');
+  const snapshot = store.getSnapshot();
+  const error = snapshot.public.error;
   assert.deepEqual(names(store), ['private']);
-  assert.ok(store.getSnapshot().public.error);
-  assert.equal(store.getSnapshot().authenticated.error, '');
+  assert.equal(snapshot.authenticated.error, null);
+  assert.ok(error);
+  assert.deepEqual(error, {
+    key: 'github.requestFailed',
+    params: { status: 500 },
+  });
+  const render = (language: 'en' | 'ko') =>
+    translate(language, 'github.publicOwnerError', {
+      detail: formatMessage(language, error),
+    });
+  assert.equal(
+    render('en'),
+    'Public repositories: GitHub request failed (500). Please retry.',
+  );
+  assert.equal(
+    render('ko'),
+    '공개 저장소: GitHub 요청에 실패했습니다(500). 다시 시도하세요.',
+  );
+  assert.equal(store.getSnapshot(), snapshot);
+  assert.deepEqual(snapshot.public.error, {
+    key: 'github.requestFailed',
+    params: { status: 500 },
+  });
+  assert.equal(calls, 2);
 });
 
 test('repository order uses case-insensitive name regardless of push time', async (t) => {
@@ -287,7 +316,9 @@ test('failed next page keeps prior rows and loadMore retries the failed source p
   await store.open('owner');
   await store.loadMore();
   assert.deepEqual(names(store), ['private', 'public']);
-  assert.match(store.getSnapshot().public.error, /Could not reach/);
+  assert.deepEqual(store.getSnapshot().public.error, {
+    key: 'github.connection',
+  });
   await store.loadMore();
   assert.deepEqual(names(store), ['private', 'public', 'public-two']);
   assert.deepEqual(calls.sort(), [
@@ -339,8 +370,9 @@ test('anonymous 404 identifies the owner and neither response errors nor malform
   globalThis.fetch = async () =>
     new Response('{"message":"private secret"}', { status: 404 });
   await store.open('missing');
-  assert.match(store.getSnapshot().public.error, /owner not found/i);
-  assert.ok(!store.getSnapshot().public.error.includes('secret'));
+  assert.deepEqual(store.getSnapshot().public.error, {
+    key: 'github.ownerNotFound',
+  });
   assert.equal(store.getSnapshot().public.more, false);
   globalThis.fetch = async () =>
     response([
@@ -358,7 +390,9 @@ test('malformed payload reports a retryable safe error instead of an empty resul
   const store = fixture(t);
   globalThis.fetch = async () => response({ secret: 'not-a-list' });
   await store.open('owner');
-  assert.match(store.getSnapshot().public.error, /Could not load/);
+  assert.deepEqual(store.getSnapshot().public.error, {
+    key: 'github.ownerLoadFailed',
+  });
   assert.equal(store.getSnapshot().repositories.length, 0);
 });
 
@@ -695,8 +729,10 @@ test('authentication failure reveals the successful public page when the initial
   finishAuth(new Response('{}', { status: 401 }));
   await loading;
   assert.deepEqual(names(store), ['public']);
-  assert.match(store.getSnapshot().authenticated.error, /invalid or expired/);
-  assert.equal(store.getSnapshot().public.error, '');
+  assert.deepEqual(store.getSnapshot().authenticated.error, {
+    key: 'github.invalidToken',
+  });
+  assert.equal(store.getSnapshot().public.error, null);
   assert.equal(store.getSnapshot().busy, false);
 });
 
@@ -787,8 +823,8 @@ test('loadMore retries keep prior rows until every retried source settles and do
     'public',
   ]);
   assert.equal(store.getSnapshot().busy, false);
-  assert.equal(store.getSnapshot().public.error, '');
-  assert.equal(store.getSnapshot().authenticated.error, '');
+  assert.equal(store.getSnapshot().public.error, null);
+  assert.equal(store.getSnapshot().authenticated.error, null);
   assert.equal(calls.filter((call) => call.endsWith(':1')).length, 2);
 });
 
@@ -861,7 +897,7 @@ test('loadMore recovers an initial page failure while advancing a healthy source
   assert.deepEqual(names(store), ['private-1']);
   fail = false;
   await store.loadMore();
-  assert.equal(store.getSnapshot().public.error, '');
+  assert.equal(store.getSnapshot().public.error, null);
   assert.deepEqual(names(store), ['private-1', 'private-2', 'public']);
   assert.deepEqual(calls.sort(), [
     '/user/repos:1',
