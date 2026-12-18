@@ -3,6 +3,9 @@ import type { InfoSnapshot } from '../repository/CommitInfoStore';
 import type { RefreshState } from '../shared/refresh/RefreshLoop';
 import { LoadingIndicator } from '../shared/ui/LoadingIndicator';
 import { retryLabel } from '../shared/refresh/useRetryCountdown';
+import { formatClockTime, formatNumber } from '../shared/i18n/format';
+import { useI18n } from '../shared/i18n/I18nProvider';
+import { formatMessage } from '../shared/i18n/messages';
 
 export function AppStatus({
   state,
@@ -21,9 +24,15 @@ export function AppStatus({
   anonymous: boolean;
   onRetryDiscovery: () => void;
 }) {
+  const { language, t } = useI18n();
+  const count = formatNumber(language, state.commits.length);
+  const commits =
+    state.commits.length === 1
+      ? t('status.oneCommit', { count })
+      : t('status.commits', { count });
   return (
     <footer className="graph-status" aria-live="polite">
-      <span>{state.commits.length.toLocaleString()} commits</span>
+      <span>{commits}</span>
       <LoadingIndicator
         busy={state.busy || extras.busy || refreshState.running}
       />
@@ -31,11 +40,13 @@ export function AppStatus({
         <button
           className="discovery-retry"
           title={state.discoveryError}
-          aria-label="Retry recent branch discovery"
+          aria-label={t('status.retryDiscovery')}
           disabled={state.busy || !!state.error || discoverySeconds > 0}
           onClick={onRetryDiscovery}
         >
-          {discoverySeconds ? retryLabel(discoverySeconds) : 'Retry branches'}
+          {discoverySeconds
+            ? retryLabel(discoverySeconds, language)
+            : t('status.retryBranches')}
         </button>
       )}
       {state.meta &&
@@ -46,16 +57,25 @@ export function AppStatus({
           <span
             className="refresh-status"
             role="status"
-            title={refreshState.error || undefined}
+            title={
+              refreshState.error
+                ? formatMessage(language, refreshState.error)
+                : undefined
+            }
           >
             {refreshRetrySeconds
               ? anonymous
-                ? 'Rate limit · token needed'
-                : `Retry in ${refreshRetrySeconds}s`
+                ? t('status.rateLimitToken')
+                : retryLabel(refreshRetrySeconds, language, 'seconds')
               : refreshState.error
-                ? 'Refresh failed'
+                ? t('refresh.failed')
                 : refreshState.lastCompletedAt !== null
-                  ? `Updated ${new Date(refreshState.lastCompletedAt).toLocaleTimeString()}`
+                  ? t('status.updated', {
+                      time: formatClockTime(
+                        language,
+                        refreshState.lastCompletedAt,
+                      ),
+                    })
                   : ''}
           </span>
         )}
@@ -64,7 +84,7 @@ export function AppStatus({
           className="metadata-error"
           title={Object.values(extras.errors).join(' · ')}
         >
-          Metadata unavailable
+          {t('status.metadataUnavailable')}
         </span>
       )}
     </footer>

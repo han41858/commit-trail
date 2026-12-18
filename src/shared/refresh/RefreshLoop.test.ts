@@ -136,7 +136,7 @@ test('rate limit records completion and pauses until the server deadline', async
   limited = false;
   await time.advance(1);
   assert.equal(calls, 3);
-  assert.equal(loop.getSnapshot().error, '');
+  assert.equal(loop.getSnapshot().error, null);
 });
 test('repository changes invalidate an old refresh completion', async () => {
   const time = timer();
@@ -155,7 +155,7 @@ test('repository changes invalidate an old refresh completion', async () => {
   loop.configure('new', false, 60000);
   done({ error: 'Old error' });
   await old;
-  assert.equal(loop.getSnapshot().error, '');
+  assert.equal(loop.getSnapshot().error, null);
   assert.equal(loop.getSnapshot().lastCompletedAt, null);
   assert.equal(loop.getSnapshot().running, false);
 });
@@ -211,15 +211,32 @@ for (const outcome of ['success', 'failure', 'rejection'] as const)
     await task;
     assert.equal(loop.getSnapshot().lastCompletedAt, 3500);
     assert.equal(loop.getSnapshot().nextAt, 63500);
-    assert.equal(
+    assert.deepEqual(
       loop.getSnapshot().error,
       outcome === 'success'
-        ? ''
-        : outcome === 'failure'
-          ? 'API failed'
-          : 'Network failed',
+        ? null
+        : {
+            key: 'refresh.failureDetail',
+            params: {
+              detail: outcome === 'failure' ? 'API failed' : 'Network failed',
+            },
+          },
     );
   });
+
+test('an unexpected rejection without error details stores the default message', async () => {
+  const time = timer();
+  const loop = new RefreshLoop(
+    () => Promise.reject(),
+    () => true,
+    time.clock,
+  );
+  loop.configure('repo', false, 60000);
+  await loop.refresh();
+  assert.deepEqual(loop.getSnapshot().error, { key: 'refresh.failed' });
+  loop.stop();
+});
+
 test('dispatch completion keeps its deadline while deferred work controls only the completion timestamp', async () => {
   const time = timer();
   let finish!: (completed: boolean) => void;
@@ -291,7 +308,7 @@ test('scope changes and stop discard late deferred completions as well as direct
       await task;
       await flush();
       assert.equal(loop.getSnapshot().lastCompletedAt, null);
-      assert.equal(loop.getSnapshot().error, '');
+      assert.equal(loop.getSnapshot().error, null);
       assert.equal(loop.getSnapshot().running, false);
     }
 });

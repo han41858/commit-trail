@@ -1,3 +1,11 @@
+import type { Message } from '../i18n/messages';
+
+function refreshFailure(detail?: string): Message {
+  return detail
+    ? { key: 'refresh.failureDetail', params: { detail } }
+    : { key: 'refresh.failed' };
+}
+
 // Split dispatch finishes before its work. null means nothing started; false
 // from completion means that the owning session was discarded.
 export type RefreshResult = {
@@ -9,7 +17,7 @@ export type RefreshState = {
   running: boolean;
   waitingForInitialLoad: boolean;
   lastCompletedAt: number | null;
-  error: string;
+  error: Message | null;
   retryAt: number;
   nextAt: number;
 };
@@ -31,7 +39,7 @@ export class RefreshLoop {
     running: false,
     waitingForInitialLoad: false,
     lastCompletedAt: null,
-    error: '',
+    error: null,
     retryAt: 0,
     nextAt: 0,
   };
@@ -85,7 +93,7 @@ export class RefreshLoop {
         running: false,
         waitingForInitialLoad: waitForInitialLoad,
         lastCompletedAt: null,
-        error: '',
+        error: null,
         retryAt: 0,
         nextAt: waitForInitialLoad ? 0 : this.clock.now() + interval,
       };
@@ -219,7 +227,7 @@ export class RefreshLoop {
       .then((result) => {
         if (generation !== this.generation) return;
         this.publish({
-          error: result.error || '',
+          error: result.error ? refreshFailure(result.error) : null,
           retryAt: result.retryAt || 0,
           ...(result.completion === undefined
             ? { lastCompletedAt: this.clock.now() }
@@ -236,7 +244,9 @@ export class RefreshLoop {
       .catch((error) => {
         if (generation === this.generation)
           this.publish({
-            error: error instanceof Error ? error.message : 'Refresh failed.',
+            error: refreshFailure(
+              error instanceof Error ? error.message : undefined,
+            ),
             lastCompletedAt: this.clock.now(),
             nextAt: this.state.waitingForInitialLoad
               ? 0
