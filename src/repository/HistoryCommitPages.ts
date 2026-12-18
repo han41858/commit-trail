@@ -1,3 +1,4 @@
+import { HistoryError } from './HistoryError';
 import { commitsPage } from '../shared/github/api';
 import { debug } from '../shared/debug/debug';
 import { RequestPool } from '../shared/github/RequestPool';
@@ -56,9 +57,7 @@ export class HistoryCommitPages {
           (!Array.isArray(result.data) ||
             !result.data.some((commit) => commit.sha === ref))
         )
-          throw new Error(
-            'GitHub did not return the requested commit. Retry to continue this branch.',
-          );
+          throw new HistoryError({ key: 'branch.requestedCommitMissing' });
         if (immutable && this.requests.get(key) === request)
           this.pages.set(key, result);
         return result;
