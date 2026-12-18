@@ -275,7 +275,7 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 
 #### 공통 엔진 v2 운영
 
-`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 공통 엔진 `141c878c6879f9e44dc3fbf837b778606634ccc1628eb041b12654ddd01b1b03`에 고정하며,
+`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 공통 엔진 `f8fd6f8f45b740805cb4f23b97c63a03fb101f4db8637ecf7b477de2ef914aa5`에 고정하며,
 `main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment에 `AI_STATE_KEY`,
 `AI_GITHUB_TOKEN`, 두 모델 API 키를 두고 Actions 모델 변수를 설정한다. PAT는 이 저장소의 Contents와 Pull requests
 읽기·쓰기로 제한하고 보호 규칙 우회 권한을 부여하지 않는다.
@@ -310,8 +310,7 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 이전 정책에서 완료된 선행 작업을 새 실행이 인정하는지 확인한다.
 
 갱신·복귀 시 신규 승인을 멈추고 미결 작업을 확인한 뒤 세 호출부를 함께 전환한다. 이번 갱신 직전 핀은
-`7636bccad6e5dd6768481540ec4150d2ec94562bae103f306852e652d52e431e`이다. 이 버전 갱신을 되돌리면
-이전 핀과 대조 워크플로의 예약·수동 실행 방식이 함께 복원된다. 수동 재개 입력을 추가한 #342까지 되돌릴 때는
+`141c878c6879f9e44dc3fbf837b778606634ccc1628eb041b12654ddd01b1b03`이다. 더 이전의 #344 갱신까지 되돌리면 후속 대조는 예약·수동 실행으로 복원된다. 수동 재개 입력을 추가한 #342까지 되돌릴 때는
 새 입력을 사용한 미결 작업을 현재 버전에서 마무리하거나 담당자가 인수한 뒤 복귀한다. 서명 상태, 키, 예약과 예산
 기록은 보존한다. v2 전환 자체를 되돌릴 때는 최근 변경부터 역순으로 적용한다. 먼저 이전 엔진 스크립트를 제거한
 커밋(#345)을 되돌려 스크립트를 복원하고, 이어서 이후 엔진 갱신, #342, #340의 머지 커밋을 차례로 되돌린다. 이
@@ -326,8 +325,12 @@ Actions Job Summary는 현재 실행의 결과와 마지막으로 기록한 단�
 Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 조치를 상단에 표시한다. 선행 작업이나 CI의 자동 재개를
 기다릴 때는 수동 재개를 요구하지 않는다. Job 성공 여부와 Issue의 머지·종료 결과는 각각 확인한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/000209cc8d7b4a403dce5fbd20cae5478528d351/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/000209cc8d7b4a403dce5fbd20cae5478528d351/docs/ai-automation-checklist.md)를
+독립 리뷰의 종합 판정과 검사 근거는 PR의 봇 댓글과 실행 요약에서 확인한다. 게시 전 격리 검사와 필수 CI를
+구분하고, 머지 차단 지적만 자동 보완에 사용한다. 개발·리뷰가 사람 확인으로 전환되면 정제된 사유가 Issue
+상태와 실행 요약에 표시될 수 있다. 모델이 작업 중이라고 응답한 채 개발 턴을 소진하면 `budget_exhausted`로 표시한다.
+
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/2bf78947bacd001ac0d3c82b2490920f59232bcc/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/2bf78947bacd001ac0d3c82b2490920f59232bcc/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
