@@ -62,12 +62,28 @@ export class PwaUpdates {
     }
     if (worker === this.attempt.worker) this.reloadOnce();
   };
+  // The approved worker finished activating. Tabs without a controller get no control event.
+  activated = (worker: object) => {
+    if (worker === this.attempt?.worker) this.reloadOnce();
+  };
   private reloadOnce() {
     if (this.reloading) return;
     this.reloading = true;
     clearTimeout(this.attempt?.timer);
     this.attempt = undefined;
     this.reload();
+  }
+  private reloadIfActivated(worker: object) {
+    const { active, controller } = this.readWorkers();
+    // An update can reuse the old worker's script URL; match the object.
+    if (
+      (active === worker && active.state === 'activated') ||
+      (controller === worker && controller.state === 'activated')
+    ) {
+      this.reloadOnce();
+      return true;
+    }
+    return false;
   }
   apply = async () => {
     const worker = this.worker;
@@ -82,18 +98,17 @@ export class PwaUpdates {
         error: { key: 'pwa.failed' },
       });
     };
-    const attempt = { worker, timer: setTimeout(failed, 15000) };
+    const attempt = {
+      worker,
+      timer: setTimeout(() => {
+        if (this.attempt !== attempt) return;
+        if (!this.reloadIfActivated(worker)) failed();
+      }, 15000),
+    };
     this.attempt = attempt;
     this.publish({ applying: true, error: null });
     try {
-      const { active, controller } = this.readWorkers();
-      const current = active ?? controller;
-      // An update can reuse the old worker's script URL; match the object.
-      if (current?.state === 'activated' && current === worker) {
-        this.reloadOnce();
-      } else {
-        await this.activate();
-      }
+      if (!this.reloadIfActivated(worker)) await this.activate();
     } catch {
       failed();
     }

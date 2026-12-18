@@ -113,7 +113,9 @@ GitHub API 응답, 비공개 저장소 데이터, 커밋·브랜치 이력, Acti
 
 새 worker 설치에 실패하면 기존 worker와 앱 셸을 유지한다. 활성화할 때 현재 빌드 자산을 유지하고 오래된 precache를 정리한다.
 승인한 창은 새 controller가 준비되면 한 번만 새로고침한다. 다른 창에서 승인해도 현재 창을 강제로 다시 로드하지 않으며, 이 창은 적용하거나 다시 열 때까지 이전 앱 코드로 실행할 수 있다.
-적용에 실패하거나 15초 안에 제어권 전환이 확인되지 않으면 기존 화면을 유지하고 `Could not apply the update. Please try again.`을 표시해 재시도를 허용한다.
+강력 새로고침 직후처럼 controller가 없는 창은 제어권 전환 이벤트를 받지 못하므로, 승인한 worker의 상태가 `activated`로 바뀌면 바로 한 번 새로고침한다.
+두 신호를 모두 받지 못해도 15초 뒤 등록된 활성 worker와 현재 controller를 다시 확인한다. 승인한 worker가 이미 활성화됐다면 일반 새로고침을 한 번 수행한다.
+적용에 실패하거나 마지막 확인에도 활성화가 확인되지 않으면 기존 화면을 유지하고 `Could not apply the update. Please try again.`을 표시해 재시도를 허용한다.
 재시도할 때 안내에서 확인한 worker가 이미 활성화되어 있으면 일반 새로고침을 한 번만 수행한다. 스크립트 URL이 같아도 기존 worker를 새 worker로 간주하지 않는다.
 
 현재 URL의 쿼리(반복 `repo`·`branch`, `mode`, `debug` 등)와 fragment는 새로고침 시 유지한다. 앱 업데이트를 위해 GitHub 데이터를 별도로 영속 저장하지 않는다.
