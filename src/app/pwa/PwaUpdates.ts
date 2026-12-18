@@ -5,6 +5,12 @@ type UpdateState = {
   applying: boolean;
   error: Message | null;
 };
+type Worker = Pick<ServiceWorker, 'state'>;
+type WorkerSnapshot = {
+  active?: Worker | null;
+  controller?: Worker | null;
+};
+
 const initial = (): UpdateState => ({
   visible: false,
   applying: false,
@@ -17,12 +23,13 @@ export class PwaUpdates {
   private listeners = new Set<() => void>();
   private worker: object | undefined;
   private dismissed = new WeakSet<object>();
-  private approved = false;
   private reloading = false;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private attempt:
+    { worker: object; timer: ReturnType<typeof setTimeout> } | undefined;
   constructor(
     private readonly activate: () => Promise<void>,
     private readonly reload: () => void,
+    private readonly readWorkers: () => WorkerSnapshot = () => ({}),
   ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -48,30 +55,45 @@ export class PwaUpdates {
     this.publish({ visible: false, error: null });
   };
   controlled = (worker: object) => {
-    if (!this.approved) {
+    if (this.reloading) return;
+    if (!this.attempt) {
       this.ready(worker);
       return;
     }
+    if (worker === this.attempt.worker) this.reloadOnce();
+  };
+  private reloadOnce() {
     if (this.reloading) return;
     this.reloading = true;
-    clearTimeout(this.timer);
+    clearTimeout(this.attempt?.timer);
+    this.attempt = undefined;
     this.reload();
-  };
+  }
   apply = async () => {
-    if (!this.state.visible || this.state.applying) return;
-    this.approved = true;
-    this.publish({ applying: true, error: null });
+    const worker = this.worker;
+    if (!worker || !this.state.visible || this.state.applying || this.reloading)
+      return;
     const failed = () => {
-      this.approved = false;
-      clearTimeout(this.timer);
+      if (this.attempt !== attempt) return;
+      this.attempt = undefined;
+      clearTimeout(attempt.timer);
       this.publish({
         applying: false,
         error: { key: 'pwa.failed' },
       });
     };
-    this.timer = setTimeout(failed, 15000);
+    const attempt = { worker, timer: setTimeout(failed, 15000) };
+    this.attempt = attempt;
+    this.publish({ applying: true, error: null });
     try {
-      await this.activate();
+      const { active, controller } = this.readWorkers();
+      const current = active ?? controller;
+      // An update can reuse the old worker's script URL; match the object.
+      if (current?.state === 'activated' && current === worker) {
+        this.reloadOnce();
+      } else {
+        await this.activate();
+      }
     } catch {
       failed();
     }
