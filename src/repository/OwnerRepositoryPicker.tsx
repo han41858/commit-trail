@@ -10,6 +10,7 @@ import { OwnerRepositoryScroll } from './OwnerRepositoryScroll';
 import type { OwnerRepositories } from './OwnerRepositories';
 import { LoadingIndicator } from '../shared/ui/LoadingIndicator';
 import { MONITOR_LIMIT } from '../monitor/MonitorRepositories';
+import { formatNumber } from '../shared/i18n/format';
 import { useI18n } from '../shared/i18n/I18nProvider';
 import { formatMessage } from '../shared/i18n/messages';
 import { useRetryCountdown } from '../shared/refresh/useRetryCountdown';
@@ -64,7 +65,8 @@ export function OwnerRepositoryPicker({
   ];
   const more = sources.some((source) => source.more);
   const failed = sources.filter((source) => source.error);
-  const hasHint = more || failed.length > 0 || snapshot.busy;
+  const hasMoreOrError = more || failed.length > 0;
+  const hasHint = hasMoreOrError || snapshot.busy;
   const canLoadMore =
     !snapshot.busy &&
     sources.some(
@@ -76,7 +78,7 @@ export function OwnerRepositoryPicker({
     );
   const search = query.trim().toLowerCase();
   // Keep the control visible while a first-page retry clears its error in flight.
-  const showLoadMore = (more || failed.length > 0 || snapshot.busy) && !search;
+  const showLoadMore = hasHint && !search;
   const shown = snapshot.repositories.filter((repository) =>
     repository.name.toLowerCase().includes(search),
   );
@@ -245,6 +247,11 @@ export function OwnerRepositoryPicker({
     scrollIntent.current = false;
   }, [snapshot.owner, search]);
 
+  useLayoutEffect(() => {
+    // Text reflow is not a gesture and must not request another page.
+    scrollIntent.current = false;
+  }, [language]);
+
   function scrollMore(element: HTMLDivElement, movement: number) {
     if (!scrollIntent.current) return;
     if (paging.current.request(element, movement, canLoadMore, !!search)) {
@@ -287,15 +294,23 @@ export function OwnerRepositoryPicker({
 
   if (!snapshot.owner) return null;
 
-  let empty = snapshot.authenticated.enabled
-    ? 'No accessible repositories found for this owner.'
-    : 'No public repositories found for this owner.';
-  if (search) empty = 'No matching repositories in the loaded pages.';
-  else if (snapshot.busy) empty = 'Loading repositories…';
-  else if (failed.length) empty = 'No repositories loaded.';
-  else if (more)
-    empty =
-      'No repositories for this owner in the loaded pages. Scroll down to continue.';
+  let empty = t(
+    snapshot.authenticated.enabled
+      ? 'owner.emptyAccessible'
+      : 'owner.emptyPublic',
+  );
+  if (search) empty = t('owner.noMatches');
+  else if (snapshot.busy) empty = t('owner.loading');
+  else if (failed.length) empty = t('owner.noneLoaded');
+  else if (more) empty = t('owner.emptyPartial');
+
+  const hint = hasMoreOrError
+    ? t(search ? 'owner.clearFilter' : 'owner.scrollForMore')
+    : '';
+  const count = formatNumber(language, snapshot.repositories.length);
+  const selectedCount = formatNumber(language, choices.length);
+  const publicError = snapshot.public.error;
+  const authenticatedError = snapshot.authenticated.error;
 
   return (
     <section
@@ -317,21 +332,22 @@ export function OwnerRepositoryPicker({
       <div className="owner-picker-heading">
         <strong id={headingId}>
           <span className="owner-picker-heading-name">
-            Repositories for {snapshot.owner}
+            {t('owner.heading', { owner: snapshot.owner })}
           </span>{' '}
           <span>
-            ({snapshot.repositories.length.toLocaleString()}
-            {more ? '+' : ''})
+            {more
+              ? t('owner.partialCount', { count })
+              : t('owner.count', { count })}
           </span>
         </strong>
         {snapshot.busy && (
-          <LoadingIndicator busy label="Loading repositories" />
+          <LoadingIndicator busy label={t('owner.loadingLabel')} />
         )}
         {!inline && (
           <button
             type="button"
             className="owner-picker-close"
-            aria-label="Close repositories"
+            aria-label={t('owner.close')}
             onClick={onClose}
           >
             ×
@@ -342,7 +358,7 @@ export function OwnerRepositoryPicker({
         ref={field}
         data-owner-filter=""
         className="owner-repository-filter"
-        aria-label="Filter repositories"
+        aria-label={t('owner.filter')}
         role={multiple ? undefined : 'combobox'}
         aria-autocomplete={multiple ? undefined : 'list'}
         aria-haspopup={multiple ? undefined : 'listbox'}
@@ -354,7 +370,7 @@ export function OwnerRepositoryPicker({
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        placeholder="Filter loaded repositories"
+        placeholder={t('owner.filterPlaceholder')}
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -403,13 +419,11 @@ export function OwnerRepositoryPicker({
       <div className="owner-picker-content" {...(inline ? scrollEvents : {})}>
         {hasHint && (
           <small id={hintId} className="owner-picker-hint">
-            {more || failed.length
-              ? search
-                ? 'Clear filter to load more'
-                : 'Scroll down or Load more'
-              : ''}
-            {snapshot.busy &&
-              `${more || failed.length ? ' · ' : ''}Loading repositories…`}
+            {snapshot.busy
+              ? hint
+                ? t('owner.hintWhileLoading', { hint })
+                : t('owner.loading')
+              : hint}
           </small>
         )}
         <div
@@ -419,7 +433,7 @@ export function OwnerRepositoryPicker({
           <div
             id={listId}
             role={multiple ? 'group' : 'listbox'}
-            aria-label="Owner repositories"
+            aria-label={t('owner.list')}
             onKeyDown={(event) => {
               if (!multiple || event.nativeEvent.isComposing) return;
               const target = event.target;
@@ -456,19 +470,25 @@ export function OwnerRepositoryPicker({
           >
             {shown.map((repository) => {
               const added = isExcluded(repository.full_name);
-              const label = `${repository.name}, ${repository.private ? 'Private' : 'Public'}${added ? ', already added' : ''}`;
+              const visibility = t(
+                repository.private ? 'owner.private' : 'owner.public',
+              );
+              const params = { name: repository.name, visibility };
+              const label = added
+                ? t('owner.addedOption', params)
+                : t('owner.option', params);
               const content = (
                 <>
                   <span className="owner-repository-title">
                     <strong>{repository.name}</strong>
-                    <small>{repository.private ? 'Private' : 'Public'}</small>
+                    <small>{visibility}</small>
                   </span>
                   {repository.description && (
                     <span className="owner-repository-description">
                       {repository.description}
                     </span>
                   )}
-                  {added && <small>Already added</small>}
+                  {added && <small>{t('owner.alreadyAdded')}</small>}
                 </>
               );
               if (multiple) {
@@ -526,7 +546,7 @@ export function OwnerRepositoryPicker({
               ref={loadButton}
               type="button"
               className="owner-picker-load-more"
-              aria-label="Load more repositories"
+              aria-label={t('owner.loadMoreLabel')}
               aria-describedby={`${hintId}${failed.length ? ` ${errorId}` : ''}`}
               aria-disabled={!canLoadMore}
               onFocus={() => {
@@ -537,7 +557,7 @@ export function OwnerRepositoryPicker({
               }}
               onClick={loadMoreWithFocus}
             >
-              Load more
+              {t('owner.loadMore')}
             </button>
           )}
         </div>
@@ -548,24 +568,17 @@ export function OwnerRepositoryPicker({
         )}
         {failed.length > 0 && (
           <div id={errorId} className="owner-picker-actions">
-            {snapshot.public.error && (
+            {publicError && (
               <p role="alert">
                 {t('github.publicOwnerError', {
-                  detail: snapshot.public.errorMessage
-                    ? formatMessage(language, snapshot.public.errorMessage)
-                    : snapshot.public.error,
+                  detail: formatMessage(language, publicError),
                 })}
               </p>
             )}
-            {snapshot.authenticated.error && (
+            {authenticatedError && (
               <p role="alert">
                 {t('github.tokenOwnerError', {
-                  detail: snapshot.authenticated.errorMessage
-                    ? formatMessage(
-                        language,
-                        snapshot.authenticated.errorMessage,
-                      )
-                    : snapshot.authenticated.error,
+                  detail: formatMessage(language, authenticatedError),
                 })}
               </p>
             )}
@@ -575,7 +588,10 @@ export function OwnerRepositoryPicker({
       {multiple && (
         <div className="owner-picker-selection">
           <small role="status" aria-live="polite">
-            {choices.length} / {limit} selected
+            {t('owner.selected', {
+              count: selectedCount,
+              limit: formatNumber(language, limit),
+            })}
           </small>
           <button
             type="button"
@@ -585,8 +601,9 @@ export function OwnerRepositoryPicker({
             }
             onClick={() => onSelectMany(choices)}
           >
-            Add {choices.length}{' '}
-            {choices.length === 1 ? 'repository' : 'repositories'}
+            {choices.length === 1
+              ? t('owner.addOne', { count: selectedCount })
+              : t('owner.addMany', { count: selectedCount })}
           </button>
         </div>
       )}

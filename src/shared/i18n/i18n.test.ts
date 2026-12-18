@@ -114,6 +114,29 @@ test('status messages format grouped counts and local 24-hour times in both lang
   }
 });
 
+test('Owner headings preserve the login and counts indicate remaining pages', () => {
+  const owner = 'example-owner';
+  assert.equal(
+    translate('en', 'owner.heading', { owner }),
+    'Repositories for example-owner',
+  );
+  assert.equal(
+    translate('ko', 'owner.heading', { owner }),
+    'example-owner의 저장소',
+  );
+  for (const language of both) {
+    const count = formatNumber(language, 1234);
+    assert.equal(
+      translate(language, 'owner.count', { count }),
+      language === 'en' ? '(1,234)' : '(1,234개)',
+    );
+    assert.equal(
+      translate(language, 'owner.partialCount', { count }),
+      language === 'en' ? '(1,234+)' : '(1,234개 이상)',
+    );
+  }
+});
+
 test('retry labels keep the existing unit thresholds for each display', () => {
   assert.equal(retryLabel(0, 'en'), 'Retry');
   assert.equal(retryLabel(0, 'ko'), '다시 시도');

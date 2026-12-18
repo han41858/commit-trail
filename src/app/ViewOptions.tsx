@@ -18,7 +18,7 @@ export function LanguageSelect({
 }) {
   const { t } = useI18n();
   return (
-    <label>
+    <label data-language-control="">
       {t('options.language')}
       <select
         aria-label={t('options.language')}

@@ -1006,7 +1006,8 @@ function App({
           onRecent={openRecent}
           recent={recent}
           owners={ownerRepositories}
-          popupOpen={auth || options || details || monitorSetup}
+          blockingPopupOpen={auth || details || monitorSetup}
+          optionsOpen={options}
         />
         <div className="view-controls">
           <div className="base-control">
@@ -1096,6 +1097,7 @@ function App({
           </button>
           <button
             className="options-trigger"
+            data-language-control=""
             ref={optionsButtonRef}
             aria-label={t('app.settings')}
             aria-expanded={options}

@@ -26,7 +26,8 @@ type Props = {
   onRecent: (repository: string) => void;
   recent: RecentRepositories;
   owners: OwnerRepositories;
-  popupOpen: boolean;
+  blockingPopupOpen: boolean;
+  optionsOpen: boolean;
 };
 
 export function RepositoryInput({
@@ -37,9 +38,11 @@ export function RepositoryInput({
   onRecent,
   recent,
   owners,
-  popupOpen,
+  blockingPopupOpen,
+  optionsOpen,
 }: Props) {
   const { t } = useI18n();
+  const popupOpen = blockingPopupOpen || optionsOpen;
   const input = useRef<HTMLInputElement>(null),
     form = useRef<HTMLFormElement>(null),
     listId = useId();
@@ -76,11 +79,9 @@ export function RepositoryInput({
     onRecent(repository);
   }
   useEffect(() => {
-    if (popupOpen) {
-      close();
-      ownerPicker.close();
-    }
-  }, [popupOpen, ownerPicker.close]);
+    if (popupOpen) close();
+    if (blockingPopupOpen) ownerPicker.close();
+  }, [popupOpen, blockingPopupOpen, ownerPicker.close]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {
