@@ -61,6 +61,7 @@ import { AccessTokenPanel } from './token/AccessTokenPanel';
 import { PopupBackdrop } from './shared/ui/PopupBackdrop';
 import { ViewOptions } from './app/ViewOptions';
 import { readViewOptions, saveViewOptions } from './app/viewOptions';
+import { I18nProvider } from './shared/i18n/I18nProvider';
 import { AppStatus } from './app/AppStatus';
 import { OwnerRepositories } from './repository/OwnerRepositories';
 import { Analytics } from '@vercel/analytics/react';
@@ -266,10 +267,16 @@ function App() {
     [tokenApplied, setTokenApplied] = useState(savedToken.token !== ''),
     [auth, setAuth] = useState(false),
     [theme, setTheme] = useState(savedOptions.theme),
+    [languageChoice, setLanguageChoice] = useState(savedOptions.language),
     [options, setOptions] = useState(false);
   useEffect(() => {
-    saveViewOptions({ theme, autoRefresh, interval: intervalChoice });
-  }, [theme, autoRefresh, intervalChoice]);
+    saveViewOptions({
+      theme,
+      language: languageChoice,
+      autoRefresh,
+      interval: intervalChoice,
+    });
+  }, [theme, languageChoice, autoRefresh, intervalChoice]);
   const [monitorSetup, setMonitorSetup] = useState(false);
   const [primaryOpenRevision, setPrimaryOpenRevision] = useState(0);
   const [errorDismissed, setErrorDismissed] = useState(false);
@@ -772,7 +779,7 @@ function App() {
   }
   if (state.meta && state.baseHead) shareBranches.set(state.repo, state.base);
   else shareBranches.delete(state.repo);
-  return (
+  const content = (
     <div
       ref={appRef}
       className={`app${monitorState.active ? ' app-monitor' : ''}`}
@@ -1069,9 +1076,11 @@ function App() {
           <ViewOptions
             panelRef={optionsRef}
             theme={theme}
+            languageChoice={languageChoice}
             autoRefresh={autoRefresh}
             seconds={seconds}
             hasToken={!!appliedToken}
+            onLanguageChange={setLanguageChoice}
             onThemeChange={setTheme}
             onAutoRefreshChange={setAutoRefresh}
             onIntervalChange={setIntervalChoice}
@@ -1148,6 +1157,7 @@ function App() {
       <Analytics beforeSend={analyticsBeforeSend} />
     </div>
   );
+  return <I18nProvider choice={languageChoice}>{content}</I18nProvider>;
 }
 debug.setMode(
   new URLSearchParams(location.search).get('debug') === '1' ? 'button' : 'off',
