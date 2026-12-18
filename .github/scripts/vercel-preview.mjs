@@ -1,10 +1,23 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import {
-  automationBase,
-  config as defaults,
-} from './ai-development/config.mjs';
-import { createGitHub, checkRequiredCI } from './ai-development/github.mjs';
+import { createGitHub } from './vercel-preview-github.mjs';
+
+// The base branch and required CI come from the automation policy, the one place they are set.
+const policy = JSON.parse(
+  readFileSync(new URL('../ai-development.json', import.meta.url), 'utf8'),
+);
+const defaults = {
+  base: policy.base,
+  ciWorkflow: policy.ci.workflow,
+  requiredJobs: policy.ci.jobs,
+};
+if (
+  typeof defaults.base !== 'string' ||
+  typeof defaults.ciWorkflow !== 'string' ||
+  !Array.isArray(defaults.requiredJobs) ||
+  !defaults.requiredJobs.length
+)
+  throw new Error('.github/ai-development.json의 base와 ci 설정을 확인하세요.');
 
 const shaPattern = /^[a-f0-9]{40}$/;
 const vercelBot = (user) =>
@@ -35,6 +48,17 @@ export async function findGitPreview(github, head) {
     // A newer preview still building must not reuse a previous success.
     return;
   }
+}
+
+async function requiredCIPassed(github, state) {
+  const run = await github.ciRun(state, defaults.ciWorkflow);
+  if (run?.status !== 'completed' || run.conclusion !== 'success') return false;
+  const jobs = await github.ciJobs(run);
+  return defaults.requiredJobs.every((required) =>
+    jobs.some(
+      ({ name, conclusion }) => name === required && conclusion === 'success',
+    ),
+  );
 }
 
 function workPull(pr, repository, base) {
@@ -94,13 +118,7 @@ export async function deployPreview({
   }
 
   if (!(await requestKind())) return;
-  const ci = await checkRequiredCI(
-    github,
-    { ...defaults, base },
-    state,
-    async () => {},
-  );
-  if (!ci.ok) return;
+  if (!(await requiredCIPassed(github, state))) return;
   const existing = await github.previewCheck(state);
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (!(await requestKind())) return;
@@ -146,10 +164,11 @@ async function main() {
   const repository = env.GITHUB_REPOSITORY;
   if (event.repository?.full_name !== repository || !env.GH_TOKEN) return;
   const metadata = createGitHub({ repository, token: env.GH_TOKEN });
-  const base = automationBase(
+  const base =
     event.repository.default_branch ||
-      (await metadata.repositoryDefaultBranch()),
-  );
+    (await metadata.repositoryDefaultBranch());
+  if (base !== defaults.base)
+    throw new Error(`자동화 기본 브랜치는 ${defaults.base}이어야 합니다.`);
   if (env.GITHUB_REF !== `refs/heads/${base}`) return;
   const github = createGitHub({
     repository,
