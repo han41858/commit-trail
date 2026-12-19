@@ -1243,6 +1243,22 @@ test('an earlier commit deployed again becomes the latest release and keeps its 
   assert.equal(f.writes().length, 0);
 });
 
+test('a newer deployment can publish when the retained tag is beyond the collision window', async () => {
+  const f = fixture();
+  const latest = managedRelease('rel-20261030234700', 100);
+  latest.body += '\n- Successful deployment: 2026-10-30 23:45:11 (Asia/Seoul)';
+  const retainedRef = tagRef(latest.tag_name);
+  f.state.releases.push(latest);
+  f.state.refs.push(retainedRef);
+
+  const result = await publishRelease(f.api);
+
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234701');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(f.state.refs, [retainedRef, tagRef(result.tag, SHA)]);
+});
+
 test('a late event for an earlier deployment changes nothing while a newer release is retained', async () => {
   for (const preserved of [[], [tagRef('rel-20261030234512', SHA)]]) {
     const f = fixture();

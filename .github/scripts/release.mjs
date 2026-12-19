@@ -438,10 +438,21 @@ export async function publishRelease({
         (name) => !latestProductionTag || name > latestProductionTag,
       );
   if (!tag) {
+    // Start after the retained tag so the collision search can use all 60
+    // attempts even when earlier publications pushed the tag far forward.
+    const successTime = Date.parse(deployment.successAt);
+    const latestTagTime = Date.parse(
+      latestProductionTag?.replace(
+        /^rel-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
+        '$1-$2-$3T$4:$5:$6+09:00',
+      ),
+    );
+    const start =
+      !delayed && Number.isFinite(latestTagTime)
+        ? Math.max(successTime, latestTagTime + 1000)
+        : successTime;
     for (let offset = 0; offset < 60; offset++) {
-      const candidate = releaseTag(
-        new Date(Date.parse(deployment.successAt) + offset * 1000),
-      );
+      const candidate = releaseTag(new Date(start + offset * 1000));
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
       // Retention orders releases by tag, so the newest deployment needs the
