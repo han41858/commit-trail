@@ -1213,6 +1213,53 @@ test('a redeployed commit whose release was pruned reuses its preserved tag', as
   );
 });
 
+test('an earlier commit deployed again becomes the latest release and keeps its older tag', async () => {
+  const f = fixture();
+  const earlier = tagRef('rel-20261030200000', SHA);
+  const latest = managedRelease('rel-20261030230000', 100);
+  f.state.releases.push(latest);
+  f.state.refs.push(earlier, tagRef(latest.tag_name));
+  const result = await publishRelease(f.api);
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234512');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(
+    f.state.releases.map((release) => release.tag_name),
+    [result.tag],
+  );
+  assert.deepEqual(f.state.refs, [
+    earlier,
+    tagRef(latest.tag_name),
+    tagRef(result.tag, SHA),
+  ]);
+  assert.deepEqual(
+    f.writes().map((call) => call.name),
+    ['createRef', 'createRelease', 'deleteRelease'],
+  );
+  f.state.calls = [];
+  const repeated = await publishRelease(f.api);
+  assert.equal(repeated.reused, true);
+  assert.equal(repeated.tag, result.tag);
+  assert.equal(f.writes().length, 0);
+});
+
+test('a late event for an earlier deployment changes nothing while a newer release is retained', async () => {
+  for (const preserved of [[], [tagRef('rel-20261030234512', SHA)]]) {
+    const f = fixture();
+    const latest = managedRelease('rel-20261031010000', 100);
+    f.state.releases.push(latest);
+    f.state.refs.push(...preserved, tagRef(latest.tag_name));
+    const refs = structuredClone(f.state.refs);
+    const result = await publishRelease(f.api);
+    assert.equal(result.skipped, true);
+    assert.equal(result.tag, 'rel-20261030234512');
+    assert.equal(result.latestTag, latest.tag_name);
+    assert.deepEqual(f.state.releases, [latest]);
+    assert.deepEqual(f.state.refs, refs);
+    assert.equal(f.writes().length, 0);
+  }
+});
+
 test('new releases carry no tag ownership record and cleanup never reads or deletes tags', async () => {
   const f = fixture();
   await publishRelease(f.api);

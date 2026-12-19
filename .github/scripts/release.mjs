@@ -416,7 +416,17 @@ export async function publishRelease({
     .map((release) => release.tag_name)
     .sort()
     .at(-1);
-  let tag = matching[0];
+  // Whether an event is delayed depends on when its deployment succeeded, not
+  // on a preserved tag: an earlier commit deployed again is the newest
+  // production and gets a tag for this deployment, next to its older one.
+  const delayed =
+    latestProductionTag !== undefined &&
+    releaseTag(deployment.successAt) < latestProductionTag;
+  let tag = delayed
+    ? matching[0]
+    : matching.find(
+        (name) => !latestProductionTag || name > latestProductionTag,
+      );
   if (!tag) {
     for (let offset = 0; offset < 60; offset++) {
       const candidate = releaseTag(
@@ -425,7 +435,7 @@ export async function publishRelease({
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
       // A delayed event gets no release, so it creates no tag either.
-      if (dryRun || (latestProductionTag && candidate < latestProductionTag)) {
+      if (dryRun || delayed) {
         tag = candidate;
         break;
       }
@@ -459,7 +469,7 @@ export async function publishRelease({
     throw new Error('No free release timestamp; existing tags were preserved.');
   if (dryRun)
     return { dryRun: true, tag, sha, deploymentId: deployment.deploymentId };
-  if (latestProductionTag && tag < latestProductionTag)
+  if (delayed)
     return complete({
       skipped: true,
       tag,
