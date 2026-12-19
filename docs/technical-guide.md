@@ -330,8 +330,8 @@ Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 �
 구분하고, 머지 차단 지적만 자동 보완에 사용한다. 개발·리뷰가 사람 확인으로 전환되면 엔진이 세부 사유 코드에 대응하는 고정 문구를 표시한다.
 보류 응답의 요약과 지적 원문은 공개 보고에 포함하지 않는다. 개발 요청에는 요약과 편집 항목의 제출 상한을 안내한다. 모델이 작업 중이라고 응답한 채 개발 턴을 소진하면 `budget_exhausted`로 표시한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/2bf78947bacd001ac0d3c82b2490920f59232bcc/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/2bf78947bacd001ac0d3c82b2490920f59232bcc/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/bcb3ebc6a85bf89d3711658ea6ac612229f13725/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/bcb3ebc6a85bf89d3711658ea6ac612229f13725/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
