@@ -172,7 +172,6 @@ function fixture() {
       return item;
     }),
     deleteRef: wrap('deleteRef', ({ ref }) => {
-      if (state.failDeleteRef?.ref === ref) throw state.failDeleteRef.error;
       const index = state.refs.findIndex((item) => item.ref === `refs/${ref}`);
       if (index < 0)
         throw Object.assign(new Error('Reference does not exist'), {
@@ -647,6 +646,8 @@ test('fork repositories and unrelated events cannot use release write permission
   await assert.rejects(publishRelease(other.api), /Unexpected workflow event/);
 });
 
+// Releases published while cleanup still deleted tags carry a tag ownership
+// record. Cleanup must ignore it, so the default body keeps one.
 function managedRelease(tag, id, marker = 'commit-trail', tagCommit = OTHER) {
   return {
     id,
@@ -674,7 +675,7 @@ test('production publication and cleanup preserve waiting jobs in one repository
   assert.match(workflow, /queue: max/);
 });
 
-test('a successful publication keeps one release and deletes the tags of pruned releases', async () => {
+test('a successful publication keeps one release while preserving all older Git tags', async () => {
   const f = fixture();
   for (const [tag, id, marker] of [
     ['rel-20261030234000', 100, 'gitstream'],
@@ -686,6 +687,7 @@ test('a successful publication keeps one release and deletes the tags of pruned 
       object: { type: 'commit', sha: OTHER },
     });
   }
+  const refs = structuredClone(f.state.refs);
   const result = await publishRelease(f.api);
   assert.equal(result.created, true);
   assert.equal(result.pruned, 2);
@@ -693,20 +695,13 @@ test('a successful publication keeps one release and deletes the tags of pruned 
     f.state.releases.map((release) => release.tag_name),
     [result.tag],
   );
+  assert.deepEqual(f.state.refs, [
+    ...refs,
+    { ref: `refs/tags/${result.tag}`, object: { type: 'commit', sha: SHA } },
+  ]);
   assert.deepEqual(
-    f.state.refs.map((ref) => ref.ref),
-    [`refs/tags/${result.tag}`],
-  );
-  assert.deepEqual(
-    f.writes().map((call) => call.args.ref ?? call.name),
-    [
-      `refs/tags/${result.tag}`,
-      'createRelease',
-      'deleteRelease',
-      'tags/rel-20261030234100',
-      'deleteRelease',
-      'tags/rel-20261030234000',
-    ],
+    f.writes().map((call) => call.name),
+    ['createRef', 'createRelease', 'deleteRelease', 'deleteRelease'],
   );
 });
 
@@ -1082,7 +1077,7 @@ test('cleanup re-lists releases and preserves a newer publication racing the fir
   assert.equal(result.latestTag, latest.tag_name);
   assert.equal(result.url, latest.html_url);
   assert.deepEqual(f.state.releases, [latest]);
-  assert.equal(f.state.refs.length, 0);
+  assert.equal(f.state.refs.length, 1);
 });
 
 test('cleanup tolerates a release already removed by another request', async () => {
@@ -1120,7 +1115,7 @@ const tagRef = (tag, sha = OTHER) => ({
   object: { type: 'commit', sha },
 });
 
-test('cleanup deletes only the tags of pruned automation releases', async () => {
+test('cleanup deletes pruned releases and keeps every Git tag', async () => {
   const f = fixture();
   const newest = managedRelease('rel-20261031010000', 100);
   const changed = managedRelease('rel-20261030220000', 106);
@@ -1136,13 +1131,16 @@ test('cleanup deletes only the tags of pruned automation releases', async () => 
     managedRelease('rel-20261030230000', 105),
     ...untouched,
   );
-  const kept = [
-    newest.tag_name,
-    ...untouched.map((release) => release.tag_name),
-    'rel-20261030210000',
-    'rel-manual',
-  ].map((tag) => tagRef(tag));
-  f.state.refs.push(tagRef('rel-20261030230000'), ...kept);
+  f.state.refs.push(
+    ...[
+      'rel-20261030230000',
+      newest.tag_name,
+      ...untouched.map((release) => release.tag_name),
+      'rel-20261030210000',
+      'rel-manual',
+    ].map((tag) => tagRef(tag)),
+  );
+  const refs = structuredClone(f.state.refs);
   const list = f.api.github.rest.repos.listReleases;
   f.api.github.rest.repos.listReleases = async (args) => ({
     data: (await list(args)).data.filter((release) => release.id !== 106),
@@ -1151,86 +1149,16 @@ test('cleanup deletes only the tags of pruned automation releases', async () => 
     ...f.api,
     knownReleases: [changed],
   });
-  assert.deepEqual(result.deleted, [{ id: 105, tag: 'rel-20261030230000' }]);
+  assert.deepEqual(result, {
+    kept: { id: 100, tag: newest.tag_name, url: newest.html_url },
+    deleted: [{ id: 105, tag: 'rel-20261030230000' }],
+  });
   assert.deepEqual(f.state.releases, [newest, ...untouched]);
-  assert.deepEqual(f.state.refs, kept);
+  assert.deepEqual(f.state.refs, refs);
   assert.deepEqual(
     f.writes().map((call) => call.name),
-    ['deleteRelease', 'deleteRef'],
+    ['deleteRelease'],
   );
-});
-
-test('a tag deletion failure is reported and a retry continues cleanup without new tags or releases', async () => {
-  const f = fixture();
-  f.state.releases.push(
-    managedRelease('rel-20261030230000', 100),
-    managedRelease('rel-20261030231000', 101),
-  );
-  f.state.refs.push(tagRef('rel-20261030230000'), tagRef('rel-20261030231000'));
-  f.state.failDeleteRef = {
-    ref: 'tags/rel-20261030231000',
-    error: error(503),
-  };
-  await assert.rejects(publishRelease(f.api), (failure) => {
-    assert.match(failure.message, /rel-20261030231000 .* tag was not/);
-    assert.equal(failure.cause.status, 503);
-    return true;
-  });
-  assert.deepEqual(
-    f.state.releases.map((release) => release.id),
-    [100, 1],
-  );
-  assert.equal(f.state.refs.length, 3);
-  f.state.failDeleteRef = null;
-  f.state.calls = [];
-  const result = await publishRelease(f.api);
-  assert.equal(result.reused, true);
-  assert.equal(result.pruned, 1);
-  assert.deepEqual(
-    f.writes().map((call) => call.args.ref ?? call.name),
-    ['deleteRelease', 'tags/rel-20261030230000'],
-  );
-  assert.deepEqual(
-    f.state.releases.map((release) => release.id),
-    [1],
-  );
-  // The release of the failed tag is already gone, so its tag stays for the owner.
-  assert.deepEqual(
-    f.state.refs.map((ref) => ref.ref),
-    ['refs/tags/rel-20261030231000', `refs/tags/${result.tag}`],
-  );
-});
-
-test('cleanup tolerates an already missing tag but reports other tag deletion errors', async () => {
-  for (const missing of [
-    error(404),
-    Object.assign(new Error('Reference does not exist'), { status: 422 }),
-  ]) {
-    const f = fixture();
-    f.state.releases.push(
-      managedRelease('rel-20261031010000', 100),
-      managedRelease('rel-20261030230000', 101),
-    );
-    f.state.refs.push(tagRef('rel-20261030230000'));
-    f.state.failDeleteRef = { ref: 'tags/rel-20261030230000', error: missing };
-    assert.deepEqual((await pruneProductionReleases(f.api)).deleted, [
-      { id: 101, tag: 'rel-20261030230000' },
-    ]);
-    assert.equal(f.state.releases.length, 1);
-  }
-  const f = fixture();
-  f.state.releases.push(
-    managedRelease('rel-20261031010000', 100),
-    managedRelease('rel-20261030230000', 101),
-  );
-  f.state.refs.push(tagRef('rel-20261030230000'));
-  f.state.failDeleteRef = {
-    ref: 'tags/rel-20261030230000',
-    error: Object.assign(new Error('Repository rule violations found'), {
-      status: 422,
-    }),
-  };
-  await assert.rejects(pruneProductionReleases(f.api), /tag was not/);
 });
 
 test('cleanup and manual dry runs delete neither releases nor tags', async () => {
@@ -1252,7 +1180,7 @@ test('cleanup and manual dry runs delete neither releases nor tags', async () =>
   assert.deepEqual(f.state.refs, refs);
 });
 
-test('a late older run removes its own release and tag and keeps the newer ones', async () => {
+test('a late older run removes its own release, keeps its tag and keeps the newer ones', async () => {
   const f = fixture();
   const own = 'rel-20261030234512';
   const latest = managedRelease('rel-20261031010000', 100);
@@ -1263,118 +1191,146 @@ test('a late older run removes its own release and tag and keeps the newer ones'
   assert.equal(result.latestTag, latest.tag_name);
   assert.equal(result.pruned, 1);
   assert.deepEqual(f.state.releases, [latest]);
-  assert.deepEqual(f.state.refs, [tagRef(latest.tag_name)]);
+  assert.deepEqual(f.state.refs, [tagRef(latest.tag_name), tagRef(own, SHA)]);
   assert.deepEqual(
-    f.writes().map((call) => call.args.ref ?? call.name),
-    ['deleteRelease', `tags/${own}`],
+    f.writes().map((call) => call.name),
+    ['deleteRelease'],
   );
 });
 
-test('a release records tag ownership only when this run created the tag', async () => {
-  const created = fixture();
-  await publishRelease(created.api);
-  assert.match(
-    created.state.releases[0].body,
-    new RegExp(`^<!-- commit-trail-release-tag:${SHA} -->$`, 'm'),
-  );
-
-  // A manual tag on the deployed commit is reused but never claimed.
-  const reused = fixture();
-  reused.state.refs.push(tagRef('rel-20261030120000', SHA));
-  const first = await publishRelease(reused.api);
-  assert.equal(first.tag, 'rel-20261030120000');
-  assert.equal(
-    reused.state.calls.some((call) => call.name === 'createRef'),
-    false,
-  );
-  assert.doesNotMatch(
-    reused.state.releases[0].body,
-    /commit-trail-release-tag/,
-  );
-  reused.state.releases.push(managedRelease('rel-20261031010000', 100));
-  const pruned = await pruneProductionReleases(reused.api);
-  assert.deepEqual(pruned.tagsKept, ['rel-20261030120000']);
-  assert.deepEqual(reused.state.refs, [tagRef('rel-20261030120000', SHA)]);
-  assert.equal(
-    reused.state.calls.some((call) => call.name === 'deleteRef'),
-    false,
-  );
-});
-
-test('cleanup preserves tags whose ownership cannot be proven', async () => {
-  const cases = {
-    'release without an ownership record': {
-      release: managedRelease('rel-20261030230000', 101, 'commit-trail', null),
-      ref: tagRef('rel-20261030230000'),
-    },
-    'tag moved to another commit': {
-      release: managedRelease('rel-20261030230000', 101),
-      ref: tagRef('rel-20261030230000', SHA),
-    },
-    'tag replaced by an annotated tag': {
-      release: managedRelease('rel-20261030230000', 101),
-      ref: {
-        ref: 'refs/tags/rel-20261030230000',
-        object: { type: 'tag', sha: OTHER },
-      },
-    },
-  };
-  for (const [name, { release, ref }] of Object.entries(cases)) {
-    const f = fixture();
-    f.state.releases.push(managedRelease('rel-20261031010000', 100), release);
-    f.state.refs.push(ref);
-    const result = await pruneProductionReleases(f.api);
-    assert.deepEqual(
-      result.deleted,
-      [{ id: 101, tag: release.tag_name }],
-      name,
-    );
-    assert.deepEqual(result.tagsKept, [release.tag_name], name);
-    assert.deepEqual(f.state.refs, [ref], name);
-    assert.deepEqual(
-      f.writes().map((call) => call.name),
-      ['deleteRelease'],
-      name,
-    );
-  }
-});
-
-test('a release already removed by someone else leaves its tag alone', async () => {
+test('a redeployed commit whose release was pruned reuses its preserved tag', async () => {
   const f = fixture();
-  f.state.releases.push(
-    managedRelease('rel-20261031010000', 100),
-    managedRelease('rel-20261030230000', 101),
-  );
-  f.state.refs.push(tagRef('rel-20261030230000'));
-  const remove = f.api.github.rest.repos.deleteRelease;
-  f.api.github.rest.repos.deleteRelease = async (args) => {
-    f.state.releases = f.state.releases.filter(
-      (release) => release.id !== args.release_id,
-    );
-    return remove(args);
-  };
-  await pruneProductionReleases(f.api);
-  assert.deepEqual(f.state.refs, [tagRef('rel-20261030230000')]);
-  assert.equal(
-    f.state.calls.some((call) => call.name === 'deleteRef'),
-    false,
+  const first = await publishRelease(f.api);
+  f.state.releases = [];
+  f.state.calls = [];
+  const again = await publishRelease(f.api);
+  assert.equal(again.created, true);
+  assert.equal(again.tag, first.tag);
+  assert.deepEqual(f.state.refs, [tagRef(first.tag, SHA)]);
+  assert.deepEqual(
+    f.writes().map((call) => call.name),
+    ['createRelease'],
   );
 });
 
-test('an unreadable tag stops cleanup before the release is deleted', async () => {
+test('an earlier commit deployed again becomes the latest release and keeps its older tag', async () => {
   const f = fixture();
-  f.state.releases.push(
-    managedRelease('rel-20261031010000', 100),
-    managedRelease('rel-20261030230000', 101),
+  const earlier = tagRef('rel-20261030200000', SHA);
+  const latest = managedRelease('rel-20261030230000', 100);
+  f.state.releases.push(latest);
+  f.state.refs.push(earlier, tagRef(latest.tag_name));
+  const result = await publishRelease(f.api);
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234512');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(
+    f.state.releases.map((release) => release.tag_name),
+    [result.tag],
   );
-  f.api.github.rest.git.getRef = async () => {
-    throw error(503);
-  };
-  await assert.rejects(pruneProductionReleases(f.api), /503/);
+  assert.deepEqual(f.state.refs, [
+    earlier,
+    tagRef(latest.tag_name),
+    tagRef(result.tag, SHA),
+  ]);
+  assert.deepEqual(
+    f.writes().map((call) => call.name),
+    ['createRef', 'createRelease', 'deleteRelease'],
+  );
+  f.state.calls = [];
+  const repeated = await publishRelease(f.api);
+  assert.equal(repeated.reused, true);
+  assert.equal(repeated.tag, result.tag);
   assert.equal(f.writes().length, 0);
 });
 
-test('the publishing job keeps the contents permission that tag deletion needs', () => {
+test('a newer deployment can publish when the retained tag is beyond the collision window', async () => {
+  const f = fixture();
+  const latest = managedRelease('rel-20261030234700', 100);
+  latest.body += '\n- Successful deployment: 2026-10-30 23:45:11 (Asia/Seoul)';
+  const retainedRef = tagRef(latest.tag_name);
+  f.state.releases.push(latest);
+  f.state.refs.push(retainedRef);
+
+  const result = await publishRelease(f.api);
+
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234701');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(f.state.refs, [retainedRef, tagRef(result.tag, SHA)]);
+});
+
+test('a late event for an earlier deployment changes nothing while a newer release is retained', async () => {
+  for (const preserved of [[], [tagRef('rel-20261030234512', SHA)]]) {
+    const f = fixture();
+    const latest = managedRelease('rel-20261031010000', 100);
+    f.state.releases.push(latest);
+    f.state.refs.push(...preserved, tagRef(latest.tag_name));
+    const refs = structuredClone(f.state.refs);
+    const result = await publishRelease(f.api);
+    assert.equal(result.skipped, true);
+    assert.equal(result.tag, 'rel-20261030234512');
+    assert.equal(result.latestTag, latest.tag_name);
+    assert.deepEqual(f.state.releases, [latest]);
+    assert.deepEqual(f.state.refs, refs);
+    assert.equal(f.writes().length, 0);
+  }
+});
+
+test('a deployment that succeeded after the latest one is published even when a tag collision pushed that tag later', async () => {
+  const f = fixture();
+  const latest = managedRelease('rel-20261030234513', 100);
+  latest.body +=
+    '\n- Successful deployment: 2026-10-30 23:45:11 (Asia/Seoul)\n';
+  f.state.releases.push(latest);
+  f.state.refs.push(
+    tagRef('rel-20261030234511'),
+    tagRef('rel-20261030234512'),
+    tagRef(latest.tag_name),
+  );
+  const refs = structuredClone(f.state.refs);
+  const result = await publishRelease(f.api);
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234514');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(
+    f.state.releases.map((release) => release.tag_name),
+    [result.tag],
+  );
+  assert.match(
+    f.state.releases[0].body,
+    /^- Successful deployment: 2026-10-30 23:45:12 \(Asia\/Seoul\)$/m,
+  );
+  assert.deepEqual(f.state.refs, [...refs, tagRef(result.tag, SHA)]);
+
+  // The recorded success time also marks a truly earlier deployment as late.
+  const late = fixture();
+  latest.body = latest.body.replace('23:45:11', '23:45:13');
+  late.state.releases.push(latest);
+  late.state.refs.push(tagRef(latest.tag_name));
+  assert.equal((await publishRelease(late.api)).skipped, true);
+  assert.equal(late.writes().length, 0);
+});
+
+test('new releases carry no tag ownership record and cleanup never reads or deletes tags', async () => {
+  const f = fixture();
+  await publishRelease(f.api);
+  assert.doesNotMatch(f.state.releases[0].body, /commit-trail-release-tag/);
+  f.state.releases.push(managedRelease('rel-20261231010000', 100));
+  f.state.calls = [];
+  f.api.github.rest.git.getRef = async () => {
+    throw error(503);
+  };
+  const result = await pruneProductionReleases(f.api);
+  assert.equal(result.deleted.length, 1);
+  assert.equal(result.tagsKept, undefined);
+  assert.equal(f.state.refs.length, 1);
+  assert.deepEqual(
+    f.writes().map((call) => call.name),
+    ['deleteRelease'],
+  );
+});
+
+test('the publishing job keeps the contents permission that tags and releases need', () => {
   for (const file of ['release.yml', 'production-release.yml']) {
     const workflow = readFileSync(
       new URL(`../workflows/${file}`, import.meta.url),

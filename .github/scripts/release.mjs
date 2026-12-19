@@ -11,12 +11,16 @@ const productionRelease = (release) =>
   /^<!-- (?:commit-trail|gitstream)-production-release:[a-f0-9]{40} -->/m.test(
     release.body || '',
   );
-// Written into the release body only when this automation created the tag
-// itself. Cleanup deletes a tag only with this proof of ownership.
-const ownedTagCommit = (release) =>
-  /^<!-- commit-trail-release-tag:([a-f0-9]{40}) -->$/m.exec(
-    release.body || '',
-  )?.[1] ?? null;
+// When the deployment behind a release succeeded, in release tag form. A tag
+// name can sit seconds later than that after a collision, so the time written
+// into the body wins; releases without it fall back to their tag.
+const deployedAt = (release) => {
+  const time =
+    /^- Successful deployment: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) \(Asia\/Seoul\)$/m.exec(
+      release.body || '',
+    );
+  return time ? `rel-${time.slice(1).join('')}` : release.tag_name;
+};
 const params = (context) => ({
   owner: context.repo.owner,
   repo: context.repo.repo,
@@ -335,28 +339,9 @@ export async function pruneProductionReleases({
   if (dryRun)
     return { dryRun: true, kept, planned: older.map(describe), deleted: [] };
   const deleted = [];
-  const tagsKept = [];
   for (const release of older) {
-    // Decide before any write whether the tag is provably this automation's:
-    // the release records the commit it created the tag on, and the tag must
-    // still be a lightweight tag on that commit. Anything else is preserved.
-    const owned = ownedTagCommit(release);
-    let ownsTag = false;
-    if (owned) {
-      try {
-        const { data: ref } = await github.rest.git.getRef({
-          ...scope,
-          ref: `tags/${release.tag_name}`,
-        });
-        ownsTag =
-          ref.ref === `refs/tags/${release.tag_name}` &&
-          ref.object?.type === 'commit' &&
-          ref.object.sha === owned;
-      } catch (error) {
-        if (error.status !== 404) throw error;
-      }
-    }
-    let releaseDeleted = true;
+    // Only the release goes. Its Git tag stays as the record of which commit
+    // was deployed when.
     try {
       await github.rest.repos.deleteRelease({
         ...scope,
@@ -364,32 +349,10 @@ export async function pruneProductionReleases({
       });
     } catch (error) {
       if (error.status !== 404) throw error;
-      // Someone else removed the release; its tag is theirs to decide.
-      releaseDeleted = false;
     }
-    // The tag follows its release. The release goes first so that a failure
-    // never leaves a published release without its tag.
-    if (releaseDeleted && ownsTag) {
-      try {
-        await github.rest.git.deleteRef({
-          ...scope,
-          ref: `tags/${release.tag_name}`,
-        });
-      } catch (error) {
-        const missing =
-          error.status === 404 ||
-          (error.status === 422 &&
-            /reference does not exist/i.test(error.message));
-        if (!missing)
-          throw new Error(
-            `Release ${release.tag_name} was deleted but its tag was not.`,
-            { cause: error },
-          );
-      }
-    } else if (!ownsTag) tagsKept.push(release.tag_name);
     deleted.push(describe(release));
   }
-  return { kept, deleted, tagsKept };
+  return { kept, deleted };
 }
 
 export async function publishRelease({
@@ -458,22 +421,46 @@ export async function publishRelease({
       );
     }
   }
-  const latestProductionTag = releases
+  const latestProduction = releases
     .filter(productionRelease)
-    .map((release) => release.tag_name)
-    .sort()
+    .sort((a, b) => (a.tag_name < b.tag_name ? -1 : 1))
     .at(-1);
-  let tag = matching[0];
-  let tagCreated = false;
-  if (!tag) {
-    for (let offset = 0; offset < 60; offset++) {
-      const candidate = releaseTag(
-        new Date(Date.parse(deployment.successAt) + offset * 1000),
+  const latestProductionTag = latestProduction?.tag_name;
+  // Whether an event is delayed depends on when the two deployments succeeded,
+  // not on tag names: a preserved tag can belong to an earlier deployment of
+  // this commit, and a tag collision can push a name past its deployment.
+  const delayed =
+    latestProduction !== undefined &&
+    releaseTag(deployment.successAt) < deployedAt(latestProduction);
+  let tag = delayed
+    ? matching[0]
+    : matching.find(
+        (name) => !latestProductionTag || name > latestProductionTag,
       );
+  if (!tag) {
+    // Start after the retained tag so the collision search can use all 60
+    // attempts even when earlier publications pushed the tag far forward.
+    const successTime = Date.parse(deployment.successAt);
+    const latestTagTime = Date.parse(
+      latestProductionTag?.replace(
+        /^rel-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
+        '$1-$2-$3T$4:$5:$6+09:00',
+      ),
+    );
+    const start =
+      !delayed && Number.isFinite(latestTagTime)
+        ? Math.max(successTime, latestTagTime + 1000)
+        : successTime;
+    for (let offset = 0; offset < 60; offset++) {
+      const candidate = releaseTag(new Date(start + offset * 1000));
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
-      // A delayed event gets no release, so it must not leave a tag either.
-      if (dryRun || (latestProductionTag && candidate < latestProductionTag)) {
+      // Retention orders releases by tag, so the newest deployment needs the
+      // newest tag even when the previous tag was pushed past its own time.
+      if (!delayed && latestProductionTag && candidate <= latestProductionTag)
+        continue;
+      // A delayed event gets no release, so it creates no tag either.
+      if (dryRun || delayed) {
         tag = candidate;
         break;
       }
@@ -484,7 +471,6 @@ export async function publishRelease({
           sha,
         });
         tag = candidate;
-        tagCreated = true;
         break;
       } catch (error) {
         if (error.status !== 422) throw error;
@@ -508,7 +494,7 @@ export async function publishRelease({
     throw new Error('No free release timestamp; existing tags were preserved.');
   if (dryRun)
     return { dryRun: true, tag, sha, deploymentId: deployment.deploymentId };
-  if (latestProductionTag && tag < latestProductionTag)
+  if (delayed)
     return complete({
       skipped: true,
       tag,
@@ -523,7 +509,6 @@ export async function publishRelease({
   const body = [
     `<!-- commit-trail-production-release:${sha} -->`,
     `<!-- commit-trail-deployment:${deployment.deploymentId} -->`,
-    ...(tagCreated ? [`<!-- commit-trail-release-tag:${sha} -->`] : []),
     '## Production deployment',
     `- Commit: [\`${sha.slice(0, 7)}\`](https://github.com/${REPOSITORY}/commit/${sha})`,
     `- Production: ${deployment.productionUrl}`,
