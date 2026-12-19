@@ -1260,6 +1260,41 @@ test('a late event for an earlier deployment changes nothing while a newer relea
   }
 });
 
+test('a deployment that succeeded after the latest one is published even when a tag collision pushed that tag later', async () => {
+  const f = fixture();
+  const latest = managedRelease('rel-20261030234513', 100);
+  latest.body +=
+    '\n- Successful deployment: 2026-10-30 23:45:11 (Asia/Seoul)\n';
+  f.state.releases.push(latest);
+  f.state.refs.push(
+    tagRef('rel-20261030234511'),
+    tagRef('rel-20261030234512'),
+    tagRef(latest.tag_name),
+  );
+  const refs = structuredClone(f.state.refs);
+  const result = await publishRelease(f.api);
+  assert.equal(result.created, true);
+  assert.equal(result.tag, 'rel-20261030234514');
+  assert.equal(result.pruned, 1);
+  assert.deepEqual(
+    f.state.releases.map((release) => release.tag_name),
+    [result.tag],
+  );
+  assert.match(
+    f.state.releases[0].body,
+    /^- Successful deployment: 2026-10-30 23:45:12 \(Asia\/Seoul\)$/m,
+  );
+  assert.deepEqual(f.state.refs, [...refs, tagRef(result.tag, SHA)]);
+
+  // The recorded success time also marks a truly earlier deployment as late.
+  const late = fixture();
+  latest.body = latest.body.replace('23:45:11', '23:45:13');
+  late.state.releases.push(latest);
+  late.state.refs.push(tagRef(latest.tag_name));
+  assert.equal((await publishRelease(late.api)).skipped, true);
+  assert.equal(late.writes().length, 0);
+});
+
 test('new releases carry no tag ownership record and cleanup never reads or deletes tags', async () => {
   const f = fixture();
   await publishRelease(f.api);

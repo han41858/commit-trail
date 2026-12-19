@@ -11,6 +11,16 @@ const productionRelease = (release) =>
   /^<!-- (?:commit-trail|gitstream)-production-release:[a-f0-9]{40} -->/m.test(
     release.body || '',
   );
+// When the deployment behind a release succeeded, in release tag form. A tag
+// name can sit seconds later than that after a collision, so the time written
+// into the body wins; releases without it fall back to their tag.
+const deployedAt = (release) => {
+  const time =
+    /^- Successful deployment: (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d) \(Asia\/Seoul\)$/m.exec(
+      release.body || '',
+    );
+  return time ? `rel-${time.slice(1).join('')}` : release.tag_name;
+};
 const params = (context) => ({
   owner: context.repo.owner,
   repo: context.repo.repo,
@@ -411,17 +421,17 @@ export async function publishRelease({
       );
     }
   }
-  const latestProductionTag = releases
+  const latestProduction = releases
     .filter(productionRelease)
-    .map((release) => release.tag_name)
-    .sort()
+    .sort((a, b) => (a.tag_name < b.tag_name ? -1 : 1))
     .at(-1);
-  // Whether an event is delayed depends on when its deployment succeeded, not
-  // on a preserved tag: an earlier commit deployed again is the newest
-  // production and gets a tag for this deployment, next to its older one.
+  const latestProductionTag = latestProduction?.tag_name;
+  // Whether an event is delayed depends on when the two deployments succeeded,
+  // not on tag names: a preserved tag can belong to an earlier deployment of
+  // this commit, and a tag collision can push a name past its deployment.
   const delayed =
-    latestProductionTag !== undefined &&
-    releaseTag(deployment.successAt) < latestProductionTag;
+    latestProduction !== undefined &&
+    releaseTag(deployment.successAt) < deployedAt(latestProduction);
   let tag = delayed
     ? matching[0]
     : matching.find(
@@ -434,6 +444,10 @@ export async function publishRelease({
       );
       const occupied = refs.find((ref) => ref.ref === `refs/tags/${candidate}`);
       if (occupied) continue;
+      // Retention orders releases by tag, so the newest deployment needs the
+      // newest tag even when the previous tag was pushed past its own time.
+      if (!delayed && latestProductionTag && candidate <= latestProductionTag)
+        continue;
       // A delayed event gets no release, so it creates no tag either.
       if (dryRun || delayed) {
         tag = candidate;
