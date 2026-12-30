@@ -257,8 +257,8 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 
 ### AI 개발과 교차 리뷰
 
-현재 자동 개발은 공통 엔진 v2를 사용한다. 이전 실행의 입력, 상태와 복구 경로는
-[전환 직전 운영 가이드](https://github.com/han41858/commit-trail/blob/1921632fdcd18a6074ee91cdc9705ad087422ed2/docs/technical-guide.md#ai-개발과-교차-리뷰)에 기록돼 있다.
+현재 자동 개발은 공통 엔진 v3를 사용한다. 공통 엔진 도입 이전 실행의 입력, 상태와 복구 경로는
+[최초 전환 직전 운영 가이드](https://github.com/han41858/commit-trail/blob/1921632fdcd18a6074ee91cdc9705ad087422ed2/docs/technical-guide.md#ai-개발과-교차-리뷰)에 기록돼 있다.
 
 #### 자동 개발 Issue 작성과 분할
 
@@ -273,50 +273,53 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
   변경이 필요한 단계는 GitHub의 **Blocked by**에 선행 Issue를 지정한다. 하위 목록의 순서만으로는 실행을
   제어할 수 없다. 모든 하위 작업과 전체 흐름을 확인한 뒤 상위 Issue를 완료한다.
 
-#### 공통 엔진 v2 운영
+#### 공통 엔진 v3 운영
 
-`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 공통 엔진 `9397517118c2a782c440b1800d04b3b60359573f9a2b9f4b4ec23c6b4ba069a5`에 고정하며,
-`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment에 `AI_STATE_KEY`,
-`AI_GITHUB_TOKEN`, 두 모델 API 키를 두고 Actions 모델 변수를 설정한다. PAT는 이 저장소의 Contents와 Pull requests
-읽기·쓰기로 제한하고 보호 규칙 우회 권한을 부여하지 않는다.
+`.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 공통 엔진 `91b6ec35bac4a7b86968983b9213e622449b0801723f449a14987941b81df7e0`에 고정하며,
+`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment의 `AI_STATE_KEY`와
+`AI_GITHUB_TOKEN`을 사용한다. PAT는 이 저장소의 Contents와 Pull requests 읽기·쓰기로 제한하고 보호 규칙 우회
+권한을 부여하지 않는다. 신규 승인의 개발과 독립 리뷰는 엔진이 지정한 모델과 `OPENAI_API_KEY`를 사용한다.
+이전 교차 공급자 작업을 재개하거나 전환을 복귀할 때 필요한 `ANTHROPIC_API_KEY`, `AI_CODEX_MODEL`,
+`AI_CLAUDE_MODEL` 설정은 보존한다.
 
-- `ai:develop`은 Codex 개발·Claude 리뷰, `ai:develop:claude`는 반대 역할이다. 둘 다 있으면 Codex 개발을 우선한다.
-  이전 별칭 `ai:develop:codex`를 사용한 작업은 기존 기록을 확인하고 새 승인에 `ai:develop`을 사용한다.
+- 개발 승인은 `ai:develop`으로 통일한다. 프로필을 생략한 신규 승인은 `adaptive`를 사용하며 이슈별 모델 요청 한도는 120회다.
+  이전 Claude 전용 승인 작업은 전환 전에 원래 엔진으로 마무리한다.
 - `ai:stop`은 실행을 중단한다. `ai:sequential`은 GitHub 하위 이슈 순서와 개별 승인을 확인한다. 선행 작업이 대기하면
-  다음 작업도 기다린다. 상위 이슈의 종료는 담당자가 판단한다.
+  다음 작업도 기다린다. 서명된 순서와 관계가 바뀌면 승인 당시 상태를 복원한다. 공통 엔진은 직접 하위 이슈가 모두 완료되고
+  종료 조건을 충족한 상위 이슈를 닫는다.
 - 공통 엔진은 `Preview` 환경과 현재 HEAD를 대조하고, Vercel 배포와 최신 상태의 작성자가 `vercel[bot]`인지 확인한다.
-  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR 라벨만으로는 결과 링크를 제공한다.
+  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR의 `preview` 라벨은 배포를 요청한다.
+  머지를 보류하려면 이슈에 `preview`를 붙이고, 엔진이 이슈에 게시한 현재 HEAD의 링크를 확인한 뒤 라벨을 제거한다.
 - 의존성·잠금 파일, Vite·TypeScript·Vercel 설정은 직접 작업으로 처리한다. 잠금 파일 변경 후 **AI 검증 이미지 게시**를
   `main`에서 실행하고 새 digest를 정책에 반영한다.
 - 작업 브랜치는 `ai/issue-<번호>`다. 같은 저장소의 작업 브랜치에서 PR의 **CI**가 완료되면 **AI 후속 작업 대조**가
-  현재 PR과 필수 검사 상태를 확인한다. 누락된 이벤트나 선행 작업 대기는 매시 17분과 47분에 다시 확인한다.
-  필요하면 대조를 수동으로 실행한다.
+  현재 PR과 필수 검사 상태를 확인한다. 기본 브랜치의 개발·CI 실행 결과와 이슈·프리뷰·선행 작업 이벤트도 대조 신호로 사용한다.
+  누락된 이벤트는 대조를 수동 실행하고, 이슈를 직접 재개할 때는 자동 인계 전용 `checkpoint`를 비운다.
 - 중단 복구는 **AI 후속 작업 대조**의 상태를 확인한 뒤, 필요한 경우 **AI 자동 개발**에서 Issue 번호와 `resume=true`로
   재개한다. 상태가 없는 기존 승인 이슈는 현재 범위를 확인한 사용자의 새 라벨 부여가 필요하다.
-  `needs_human`은 예약 대조에서 자동 재개되지 않는다. `input_limit`이면 Actions 로그의 `automation_halt`에서
+  `needs_human`은 자동 대조에서 자동 재개되지 않는다. `input_limit`이면 Actions 로그의 `automation_halt`에서
   요청 본문 크기와 설정 상한(`inputBytes`, 바이트)을 확인한다.
 
 독립 리뷰에는 현재 기준 커밋과 후보 HEAD에 대응하는 격리 검사 근거를 전달한다. 기준이나 HEAD가 바뀌면
 기존 근거를 재사용하지 않는다. 아래 입력은 쓰기 권한자가 `resume=true`로 시작한 새 수동 실행에서만 유효하다.
-기존 실행을 재실행하면 거부되며, `review_head`, `manual_ci_attempt`, `confirm_sequence`는 한 번에 하나만 지정한다.
+기존 실행을 재실행하면 추가 승인이 거부된다. `review_head`, `manual_ci_attempt`, `manual_development_attempt`는
+한 번에 하나만 지정한다. `abandon_reservation`은 다른 추가 승인 입력이나 메모 없이 지정한다.
 추가 독립 리뷰와 CI 추가 수정은 모델 요청 한도가 남아 있을 때 각각 이슈당 한 번 허용된다.
 
 - `development_note`는 개발 모델에 전달할 최대 2,000자의 메모다. 비밀이나 개인정보를 넣지 않는다.
 - `review_head`는 실행 횟수 소진 후 독립 리뷰를 한 번 더 요청할 현재 PR의 전체 HEAD SHA다. 유효한 격리 검사 기록이 필요하다.
 - `manual_ci_attempt`는 실패한 필수 CI의 실행 ID와 시도 번호를 `ID/시도`로 지정한다. 현재 HEAD의 최신 실패 실행에만 적용한다.
-- `confirm_sequence`는 다음 하위 이슈의 순서를 `상위번호/하위번호,하위번호` 형식으로 재확인할 때 사용한다.
+- `manual_development_attempt`는 미게시 개발 한도 소진 후 추가 1회를 승인할 실행 ID와 시도 번호를 지정한다.
+- `abandon_reservation`은 미확정 쓰기 여부를 대조한 뒤 포기할 전체 예약 ID를 지정한다.
 
 **`inputBytes` 같은 정책값을 바꾸면 정책 해시도 바뀐다.** 적용 전에 미결 작업을 마치거나 인계하고,
 이전 정책에서 완료된 선행 작업을 새 실행이 인정하는지 확인한다.
 
-갱신·복귀 시 신규 승인을 멈추고 미결 작업을 확인한 뒤 세 호출부를 함께 전환한다. 이번 갱신 직전 핀은
-`f8fd6f8f45b740805cb4f23b97c63a03fb101f4db8637ecf7b477de2ef914aa5`이다. #344의 갱신까지 되돌리면 후속 대조는 예약·수동 실행으로 복원된다.
-수동 재개 입력을 추가한 #342까지 되돌릴 때는 새 입력을 사용한 미결 작업을 현재 버전에서 마무리하거나
-담당자가 인수한 뒤 복귀한다. 서명 상태, 키, 예약과 예산
-기록은 보존한다. v2 전환 자체를 되돌릴 때는 최근 변경부터 역순으로 적용한다. 먼저 이전 엔진 스크립트를 제거한
-커밋(#345)을 되돌려 스크립트를 복원하고, 이어서 이후 엔진 갱신, #342, #340의 머지 커밋을 차례로 되돌린다. 이
-순서를 지켜야 이전 워크플로가 복원되는 시점에 필요한 스크립트가 함께 존재한다. 이전 엔진에 필요한 자격 증명은
-#340을 되돌려 이전 워크플로를 다시 사용하기 전에 등록한다.
+갱신·복귀 시 신규 승인을 멈추고 진행 중인 실행, 대기열, 미게시 후보, PR과 미확정 예약을 확인한다.
+v3 전환을 복귀하려면 전환 PR을 되돌려 세 호출부와 관련 설정을 함께 복원한다. 직전 엔진은
+`b137543806c67e8f42c4408dcb68e3b6ce6e33352932418ace1b35d4c59d8b70`이다.
+진행 중인 작업은 호환되는 엔진에서 처리하고 서명 상태, 비밀 키, 예약과 예산 기록을 보존한다.
+전환 후에는 기본 브랜치에서 세 호출부의 고정 SHA와 후속 대조 연결을 확인한 뒤 새 승인을 재개한다.
 
 이전 엔진의 스크립트와 `AI_AUTOMATION_TOKEN`은 제거했다. 이전 엔진의 실행을 재실행하지 않는다.
 
@@ -330,8 +333,8 @@ Issue에는 같은 상태 댓글을 갱신하고 확인된 사유와 필요한 �
 구분하고, 머지 차단 지적만 자동 보완에 사용한다. 개발·리뷰가 사람 확인으로 전환되면 엔진이 세부 사유 코드에 대응하는 고정 문구를 표시한다.
 보류 응답의 요약과 지적 원문은 공개 보고에 포함하지 않는다. 개발 요청에는 요약과 편집 항목의 제출 상한을 안내한다. 모델이 작업 중이라고 응답한 채 개발 턴을 소진하면 `budget_exhausted`로 표시한다.
 
-[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/7f5fe53648a897ba7207975532bf85383467ff00/docs/ai-automation.md)과
-[체크리스트](https://github.com/han41858/ai-native/blob/7f5fe53648a897ba7207975532bf85383467ff00/docs/ai-automation-checklist.md)를
+[ai-native의 자동화 지침](https://github.com/han41858/ai-native/blob/ec1fedf3ca9a09a5a31a56974bda0da777a1498b/docs/ai-automation.md)과
+[체크리스트](https://github.com/han41858/ai-native/blob/ec1fedf3ca9a09a5a31a56974bda0da777a1498b/docs/ai-automation-checklist.md)를
 참고해 영향받는 경로의 구현·설정과 테스트를 확인한다. Commit Trail의 공유 큐와 명시적 **Blocked by** 관계에 해당하는 항목을 적용한다.
 
 - 실행 라벨, Issue 본문, 중단 요청, 선행 작업과 PR·브랜치의 기준 및 HEAD를 모델 호출·게시·머지 전에 확인하는가.
