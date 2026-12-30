@@ -276,9 +276,11 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 #### 공통 엔진 v3 운영
 
 `.github/ai-development.json`이 운영 정책이다. 개발·대조·호환성 워크플로는 공통 엔진 `91b6ec35bac4a7b86968983b9213e622449b0801723f449a14987941b81df7e0`에 고정하며,
-`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment에 `AI_STATE_KEY`,
-`AI_GITHUB_TOKEN`, 두 모델 API 키를 두고 Actions 모델 변수를 설정한다. PAT는 이 저장소의 Contents와 Pull requests
-읽기·쓰기로 제한하고 보호 규칙 우회 권한을 부여하지 않는다.
+`main` Ruleset의 필수 검사는 **테스트 및 빌드**다. `ai-development` Environment의 `AI_STATE_KEY`와
+`AI_GITHUB_TOKEN`을 사용한다. PAT는 이 저장소의 Contents와 Pull requests 읽기·쓰기로 제한하고 보호 규칙 우회
+권한을 부여하지 않는다. 신규 승인의 개발과 독립 리뷰는 엔진이 지정한 모델과 `OPENAI_API_KEY`를 사용한다.
+이전 교차 공급자 작업을 재개하거나 전환을 복귀할 때 필요한 `ANTHROPIC_API_KEY`, `AI_CODEX_MODEL`,
+`AI_CLAUDE_MODEL` 설정은 보존한다.
 
 - 개발 승인은 `ai:develop`으로 통일한다. 프로필을 생략한 신규 승인은 `adaptive`를 사용하며 이슈별 모델 요청 한도는 120회다.
   이전 Claude 전용 승인 작업은 전환 전에 원래 엔진으로 마무리한다.
@@ -286,7 +288,8 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
   다음 작업도 기다린다. 서명된 순서와 관계가 바뀌면 승인 당시 상태를 복원한다. 공통 엔진은 직접 하위 이슈가 모두 완료되고
   종료 조건을 충족한 상위 이슈를 닫는다.
 - 공통 엔진은 `Preview` 환경과 현재 HEAD를 대조하고, Vercel 배포와 최신 상태의 작성자가 `vercel[bot]`인지 확인한다.
-  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR 라벨만으로는 결과 링크를 제공한다.
+  허용 호스트는 `commit-trail-<빌드 ID>-han41858.vercel.app`이다. PR의 `preview` 라벨은 배포를 요청한다.
+  머지를 보류하려면 이슈에 `preview`를 붙이고, 엔진이 이슈에 게시한 현재 HEAD의 링크를 확인한 뒤 라벨을 제거한다.
 - 의존성·잠금 파일, Vite·TypeScript·Vercel 설정은 직접 작업으로 처리한다. 잠금 파일 변경 후 **AI 검증 이미지 게시**를
   `main`에서 실행하고 새 digest를 정책에 반영한다.
 - 작업 브랜치는 `ai/issue-<번호>`다. 같은 저장소의 작업 브랜치에서 PR의 **CI**가 완료되면 **AI 후속 작업 대조**가
@@ -316,6 +319,7 @@ PR의 **Vercel Preview** 검사에서 **Details**를 열어 확인한다. AI PR�
 v3 전환을 복귀하려면 전환 PR을 되돌려 세 호출부와 관련 설정을 함께 복원한다. 직전 엔진은
 `b137543806c67e8f42c4408dcb68e3b6ce6e33352932418ace1b35d4c59d8b70`이다.
 진행 중인 작업은 호환되는 엔진에서 처리하고 서명 상태, 비밀 키, 예약과 예산 기록을 보존한다.
+전환 후에는 기본 브랜치에서 세 호출부의 고정 SHA와 후속 대조 연결을 확인한 뒤 새 승인을 재개한다.
 
 이전 엔진의 스크립트와 `AI_AUTOMATION_TOKEN`은 제거했다. 이전 엔진의 실행을 재실행하지 않는다.
 
